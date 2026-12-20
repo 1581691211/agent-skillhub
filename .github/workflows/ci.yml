@@ -1,0 +1,49 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: [22, 24]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm test
+      - run: node packages/cli/dist/skillhub.js --help
+      - name: Install and exercise the packed CLI
+        shell: pwsh
+        run: |
+          $smoke = Join-Path $env:RUNNER_TEMP 'skillhub-smoke'
+          $installDir = Join-Path $smoke 'install'
+          $project = Join-Path $smoke 'project'
+          $env:SKILLHUB_HOME = Join-Path $smoke 'data'
+          $env:SKILLHUB_USER_HOME = Join-Path $smoke 'user'
+          New-Item -ItemType Directory -Force -Path $smoke,$installDir,$project,$env:SKILLHUB_USER_HOME | Out-Null
+          pnpm --filter @skillhub/cli pack --pack-destination $smoke
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $tarball = (Get-ChildItem -LiteralPath $smoke -Filter '*.tgz' | Select-Object -First 1).FullName
+          npm install --prefix $installDir --ignore-scripts --no-audit --no-fund $tarball
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $cli = Join-Path $installDir 'node_modules/@skillhub/cli/dist/skillhub.js'
+          node $cli --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node $cli add (Resolve-Path 'examples/code-review').Path --cwd $project --fail-on high
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node $cli verify --cwd $project --fail-on high
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node $cli remove code-review --cwd $project
+          exit $LASTEXITCODE

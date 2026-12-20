@@ -1,0 +1,20 @@
+{
+  "name": "skillhub-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "engines": { "node": ">=22.20.0" },
+  "scripts": {
+    "build": "tsc -b && esbuild packages/cli/src/index.ts --bundle --platform=node --format=esm --target=node22 --outfile=packages/cli/dist/skillhub.js --external:skills --external:yaml --external:zod --external:commander --external:proper-lockfile",
+    "typecheck": "tsc -b --pretty false",
+    "test": "pnpm run build && vitest run",
+    "cli": "node packages/cli/dist/skillhub.js"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.30",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}
