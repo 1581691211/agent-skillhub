@@ -32,7 +32,7 @@ export {
 export { driftStrategies, inspectDrift, resolveDrift, type DriftStrategy, type InspectDriftOptions, type ResolveDriftOptions } from './drift.js';
 export { setSkillEnabled, listPresets, savePreset, deletePreset, applyPreset, type LifecycleOptions } from './lifecycle.js';
 export { versions } from './history.js';
-export { update, rollback, checkUpdates, type UpdateOptions, type RollbackOptions, type CheckUpdatesOptions, type UpdateCheckEntry } from './upgrade.js';
+export { update, rollback, checkUpdates, type UpdateOptions, type RollbackOptions, type CheckUpdatesOptions, type UpdateCheckEntry, type PinnedCandidateSnapshot, type UpgradeRiskEvidence } from './upgrade.js';
 export { audit, auditSarif, writeAuditReport, summarizeRiskHighlights, type AuditReport, type ScanOptions, type RiskHighlight } from './audit.js';
 export { importVercelLock, type ImportOptions } from './migrate.js';
 export { getPolicy, updatePolicy, evaluateSourcePolicy, evaluateMutationPolicy, strictestThreshold, type PolicySubject, type PolicyGateResult } from './policy.js';

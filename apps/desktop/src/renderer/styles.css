@@ -322,3 +322,4 @@ nav { display: grid; gap: 4px; }
 .batch-agent-targets { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 6px; border-top: 1px solid var(--border); }
 .batch-adopt-preview { border-top: 1px solid var(--border); padding-top: 12px; }
 .batch-adopt-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
+.review-multi-list { display: grid; gap: 4px; max-height: 150px; overflow: auto; }

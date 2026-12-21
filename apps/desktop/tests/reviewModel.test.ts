@@ -6,8 +6,8 @@ import {
 } from '../src/renderer/views/reviewModel.js';
 
 const token = `sha256:${'a'.repeat(64)}`;
-const plan: ReviewPlan = { operation: 'update', dryRun: true, applied: false, coverageComplete: true,
-  policyFailed: false, approvalToken: token, changes: [], versions: [] };
+const plan: ReviewPlan = { operation: 'update', dryRun: true, staged: true, applied: false, coverageComplete: true,
+  policyFailed: false, policyViolations: [], approvalToken: token, pinnedDigests: {}, changes: [], versions: [] };
 
 describe('Review model', () => {
   it('invalidates the approval token on every option and target edit, including edits back to original values', () => {
@@ -81,5 +81,20 @@ describe('Review model', () => {
     expect(riskDeltaCounts([{ risk: { introduced: [finding, finding], resolved: [], retained: [finding] } },
       { risk: { introduced: [], resolved: [finding], retained: [finding] } }])).toEqual({ introduced: 2, resolved: 1, retained: 2 });
     expect(riskDeltaCounts([])).toEqual({ introduced: 0, resolved: 0, retained: 0 });
+  });
+
+  it('builds multi-select update requests and invalidates preview when selectedNames change', () => {
+    const initial = initialReviewState(defaultPreferences());
+    const multi = editReview(initial, { selectedNames: ['alpha', 'beta'] });
+    const req = reviewRequest(multi.draft);
+    expect(req).toEqual({
+      operation: 'update',
+      input: { names: ['alpha', 'beta'], offline: false, adopt: false, engine: 'builtin', failOn: 'high' },
+    });
+    const accepted = acceptReview(multi, multi.revision, req, plan);
+    expect(canApplyReview(accepted)).toBe(true);
+    const changed = editReview(accepted, { selectedNames: ['alpha'] });
+    expect(changed.preview).toBeNull();
+    expect(canApplyReview(changed)).toBe(false);
   });
 });

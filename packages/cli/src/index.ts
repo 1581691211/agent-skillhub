@@ -235,8 +235,13 @@ function renderUpgrade(result: Awaited<ReturnType<typeof update>>): void {
 
 upgradeOptions(program.command('update [name]').description('Review and apply newer content from the configured source'))
   .option('--all', 'Update every locked Skill as one transaction')
+  .option('--select <names>', 'Comma-separated subset of locked Skill names to update atomically')
+  .option('--stage', 'Cache verified candidate snapshots during --dry-run for TOCTOU-safe approval')
   .option('--ref <ref>', 'Select a new GitHub branch, tag or commit')
-  .action(async (name: string | undefined, options: UpdateOptions) => renderUpgrade(await update(await createContext(globalOptions().cwd, scope()), name, options)));
+  .action(async (name: string | undefined, options: UpdateOptions & { select?: string }) => {
+    const names = options.select ? options.select.split(',').map((item) => item.trim()).filter(Boolean) : undefined;
+    renderUpgrade(await update(await createContext(globalOptions().cwd, scope()), name, { ...options, ...(names && { names }) }));
+  });
 
 upgradeOptions(program.command('rollback <name>').description('Restore an earlier locked content version'))
   .option('--to <version>', 'Select a history ID, full digest or commit instead of the previous version')

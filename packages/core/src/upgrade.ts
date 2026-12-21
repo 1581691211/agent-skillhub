@@ -1,18 +1,36 @@
 import { createHash } from 'node:crypto';
+import { type Finding } from '@skillhub/scanner';
 import { auditTree, compareFindings, summarizeRiskHighlights, type RiskHighlight, type ScanOptions, type TreeAudit } from './audit.js';
 import { type Context } from './context.js';
-import { planDeployment } from './deployment.js';
+import { planDeployment, type Change } from './deployment.js';
 import { compareTrees } from './diff.js';
 import { conflict, errorMessage, SkillHubError } from './errors.js';
-import { validateName } from './files.js';
+import { DIGEST_PATTERN, validateName, type SkillTree } from './files.js';
 import { historicalVersion, recordVersion, sameVersion } from './history.js';
 import { readProject, serializeProject } from './metadata.js';
-import { refSchema, type LockedSkill, type Review } from './model.js';
+import { refSchema, type LockedSkill, type Policy, type Review } from './model.js';
 import { execute, setLocked } from './operations.js';
 import { evaluateMutationPolicy } from './policy.js';
 import { acquireSkill } from './sources.js';
-import { cacheTree, getLockedTree } from './store.js';
+import { cacheTree, getLockedTree, readObject } from './store.js';
 import { applyTransaction } from './transaction.js';
+
+export interface PinnedCandidateSnapshot {
+  digest: string;
+  commit?: string;
+  path: string;
+}
+
+export interface UpgradeRiskEvidence {
+  addedScripts: string[];
+  modifiedScripts: string[];
+  hookChanges: string[];
+  networkFindings: Finding[];
+  secretFindings: Finding[];
+  shellFindings: Finding[];
+  coverageEngines: Array<{ engine: string; version: string; complete: boolean; issues: string[] }>;
+  staticOnlyNotice: string;
+}
 
 export interface UpgradeOptions extends ScanOptions {
   dryRun?: boolean;
@@ -21,9 +39,55 @@ export interface UpgradeOptions extends ScanOptions {
   offline?: boolean;
   approve?: string;
   requireReview?: boolean;
+  /** When true during dryRun preview, caches verified candidate trees in content-addressed storage for TOCTOU-safe apply. */
+  stage?: boolean;
 }
-export interface UpdateOptions extends UpgradeOptions { ref?: string; all?: boolean }
+export interface UpdateOptions extends UpgradeOptions {
+  ref?: string;
+  all?: boolean;
+  /** Multi-select subset of locked Skill names to update atomically as one WAL batch. */
+  names?: string[];
+  /** Exact snapshots previously previewed, keyed by Skill name, to deploy without refetching mutable branches. */
+  pinnedDigests?: Record<string, PinnedCandidateSnapshot>;
+}
 export interface RollbackOptions extends UpgradeOptions { to?: string }
+
+const SCRIPT_EXT = /\.(?:sh|bash|zsh|ps1|psm1|bat|cmd|py|js|mjs|cjs|ts|rb|pl|exe)$/i;
+const HOOK_PATH = /(?:^|\/)(?:hooks?|pre-commit|post-install|\.claude|\.codex|\.gemini)(?:\/|\.|$)/i;
+
+function summarizeUpgradeEvidence(diff: ReturnType<typeof compareTrees>, risk: ReturnType<typeof compareFindings>, newAudit: TreeAudit): UpgradeRiskEvidence {
+  const addedScripts: string[] = [];
+  const modifiedScripts: string[] = [];
+  const hookChanges: string[] = [];
+  for (const file of diff.files) {
+    if (SCRIPT_EXT.test(file.path)) {
+      if (file.status === 'added') addedScripts.push(file.path);
+      else if (file.status === 'modified') modifiedScripts.push(file.path);
+    }
+    if ((file.status === 'added' || file.status === 'modified') && HOOK_PATH.test(file.path)) {
+      hookChanges.push(file.path);
+    }
+  }
+  const networkFindings: Finding[] = [];
+  const secretFindings: Finding[] = [];
+  const shellFindings: Finding[] = [];
+  for (const finding of risk.introduced) {
+    const text = `${finding.rule} ${finding.message}`.toLowerCase();
+    if (/secret|token|key|credential|password/.test(text)) secretFindings.push(finding);
+    else if (/curl|wget|fetch|http|network|exfil|remote|download/.test(text)) networkFindings.push(finding);
+    else if (/exec|shell|command|eval|script|spawn|rm\b|chmod/.test(text)) shellFindings.push(finding);
+  }
+  return {
+    addedScripts,
+    modifiedScripts,
+    hookChanges,
+    networkFindings,
+    secretFindings,
+    shellFindings,
+    coverageEngines: newAudit.engines.map(({ engine, version, complete, issues }) => ({ engine, version, complete, issues })),
+    staticOnlyNotice: 'Static pre-update analysis covers inspected files only; runtime execution permissions remain enforced by the host Agent.',
+  };
+}
 
 function auditFingerprint(report: TreeAudit) {
   return {
@@ -33,8 +97,34 @@ function auditFingerprint(report: TreeAudit) {
   };
 }
 
-function reviewToken(operation: 'update' | 'rollback', entries: VersionChange[], options: UpgradeOptions): string {
-  const content = { operation, threshold: options.failOn ?? 'none', entries: entries.map((entry) => ({ before: entry.before, after: entry.after, oldAudit: auditFingerprint(entry.oldAudit), newAudit: auditFingerprint(entry.newAudit) })) };
+function reviewToken(
+  context: Context,
+  operation: 'update' | 'rollback',
+  entries: VersionChange[],
+  options: UpgradeOptions,
+  policy: Policy | undefined,
+  changes: readonly Change[],
+): string {
+  const content = {
+    operation,
+    scope: context.scope,
+    root: context.root,
+    policy: policy ?? null,
+    threshold: options.failOn ?? 'none',
+    entries: entries.map((entry) => ({
+      before: entry.before,
+      after: entry.after,
+      oldAudit: auditFingerprint(entry.oldAudit),
+      newAudit: auditFingerprint(entry.newAudit),
+    })),
+    targets: changes.map((change) => ({
+      agent: change.agent,
+      name: change.name,
+      action: change.action,
+      oldDigest: change.oldDigest ?? null,
+      newDigest: change.newDigest ?? null,
+    })),
+  };
   return `sha256:${createHash('sha256').update(JSON.stringify(content)).digest('hex')}`;
 }
 
@@ -47,18 +137,29 @@ interface VersionChange {
   newAudit: TreeAudit;
   risk: ReturnType<typeof compareFindings>;
   highlights: RiskHighlight[];
+  evidence: UpgradeRiskEvidence;
 }
 
-async function prepare(context: Context, before: LockedSkill, after: LockedSkill, oldTree: Awaited<ReturnType<typeof getLockedTree>>, newTree: Awaited<ReturnType<typeof getLockedTree>>, options: UpgradeOptions): Promise<VersionChange> {
+async function prepare(context: Context, before: LockedSkill, after: LockedSkill, oldTree: SkillTree, newTree: SkillTree, options: UpgradeOptions): Promise<VersionChange> {
   const oldAudit = await auditTree(oldTree, before.name, options);
   const newAudit = oldTree.digest === newTree.digest ? oldAudit : await auditTree(newTree, after.name, options);
-  if (!options.dryRun) {
+  if (!options.dryRun || options.stage) {
     await cacheTree(context, oldTree);
     await cacheTree(context, newTree);
   }
   const diff = compareTrees(oldTree, newTree, !!options.patch);
   const risk = compareFindings(oldAudit.findings, newAudit.findings);
-  return { before, after, changed: !sameVersion(before, after), diff, oldAudit, newAudit, risk, highlights: summarizeRiskHighlights(diff.files, risk) };
+  return {
+    before,
+    after,
+    changed: !sameVersion(before, after),
+    diff,
+    oldAudit,
+    newAudit,
+    risk,
+    highlights: summarizeRiskHighlights(diff.files, risk),
+    evidence: summarizeUpgradeEvidence(diff, risk, newAudit),
+  };
 }
 
 async function applyChanges(context: Context, project: Awaited<ReturnType<typeof readProject>>, entries: VersionChange[], operation: 'update' | 'rollback', options: UpgradeOptions) {
@@ -77,8 +178,8 @@ async function applyChanges(context: Context, project: Awaited<ReturnType<typeof
   const effectiveOptions: UpgradeOptions = { ...options, failOn: effectiveFailOn, requireReview: options.requireReview || policy?.requireReview };
   for (const entry of entries) setLocked(project.manifest, project.lock, entry.after);
   const plan = await planDeployment(context, project.lock.skills, project.state, new Set(entries.map((entry) => entry.after.name)), options.adopt);
-  const approvalToken = reviewToken(operation, entries, effectiveOptions);
-  if (options.approve && options.approve !== approvalToken) conflict('Approval token is stale or belongs to a different version, scanner or policy');
+  const approvalToken = reviewToken(context, operation, entries, effectiveOptions, policy, plan.changes);
+  if (options.approve && options.approve !== approvalToken) conflict('Approval token is stale or belongs to a different version, target, scanner or policy');
   if (!options.dryRun && effectiveOptions.requireReview && !options.approve) conflict('Preview this operation and supply its approval token with --approve');
   const applied = !options.dryRun && gate.allowed;
   if (applied) {
@@ -89,28 +190,95 @@ async function applyChanges(context: Context, project: Awaited<ReturnType<typeof
     }
     await applyTransaction(context, plan.steps, project.snapshot, serializeProject(project.manifest, project.lock, plan.state));
   }
-  return { operation, dryRun: !!options.dryRun, applied, coverageComplete: gate.coverageComplete, policyFailed: gate.policyFailed, policyViolations: gate.policyViolations, approvalToken, changes: plan.changes, versions: entries };
+  const pinnedDigests: Record<string, PinnedCandidateSnapshot> = {};
+  for (const entry of entries) {
+    pinnedDigests[entry.after.name] = {
+      digest: entry.after.digest,
+      ...(entry.after.commit && { commit: entry.after.commit }),
+      path: entry.after.path,
+    };
+  }
+  return {
+    operation,
+    dryRun: !!options.dryRun,
+    staged: Boolean(options.stage || !options.dryRun),
+    applied,
+    coverageComplete: gate.coverageComplete,
+    policyFailed: gate.policyFailed,
+    policyViolations: gate.policyViolations,
+    approvalToken,
+    pinnedDigests,
+    changes: plan.changes,
+    versions: entries,
+  };
 }
 
 export async function update(context: Context, name: string | undefined, options: UpdateOptions = {}) {
   if (name) validateName(name);
-  if (!!name === !!options.all) throw new SkillHubError('Choose one Skill or use --all');
+  const selectedNames = options.names ? [...new Set(options.names)] : undefined;
+  if (selectedNames) {
+    if (!selectedNames.length) throw new SkillHubError('Select at least one locked Skill to update');
+    for (const item of selectedNames) validateName(item);
+  }
+  const modeCount = Number(Boolean(name)) + Number(Boolean(options.all)) + Number(Boolean(selectedNames));
+  if (modeCount !== 1) throw new SkillHubError('Choose one Skill, --select <names>, or --all');
   if (options.ref && (!name || !refSchema.safeParse(options.ref).success)) throw new SkillHubError('--ref requires one Skill and a valid Git ref');
   return execute(context, options.dryRun, async () => {
     const project = await readProject(context);
-    const selected = project.lock.skills.filter((skill) => !name || skill.name === name);
+    const selected = selectedNames
+      ? selectedNames.map((targetName) => {
+          const match = project.lock.skills.find((skill) => skill.name === targetName);
+          if (!match) throw new SkillHubError(`Skill is not locked: ${targetName}`);
+          return match;
+        })
+      : project.lock.skills.filter((skill) => !name || skill.name === name);
     if (!selected.length) throw new SkillHubError(name ? `Skill is not locked: ${name}` : 'No locked Skills to update');
     const entries: VersionChange[] = [];
     for (const before of selected) {
       if (options.ref && before.source.kind !== 'github') throw new SkillHubError('--ref is available only for GitHub sources');
-      if (options.offline && before.source.kind === 'github') throw new SkillHubError(`Checking GitHub updates for ${before.name} needs network access`);
       const source = options.ref && before.source.kind === 'github' ? { ...before.source, ref: options.ref } : before.source;
       const oldTree = await getLockedTree(context, before, !!options.offline);
-      const acquired = await acquireSkill(context, source, before.name);
-      const after = { ...before, source, path: acquired.path, commit: acquired.commit, digest: acquired.tree.digest, description: acquired.metadata.description };
+      const pinned = options.pinnedDigests?.[before.name];
+
+      let newTree: SkillTree;
+      let nextPath: string;
+      let nextCommit: string | undefined;
+      let nextDescription: string;
+
+      if (pinned) {
+        if (!DIGEST_PATTERN.test(pinned.digest)) throw new SkillHubError(`Invalid pinned digest for ${before.name}`);
+        const cached = await readObject(context, pinned.digest);
+        if (cached) {
+          const parsed = (await import('./skill.js')).parseSkill(cached, before.name);
+          newTree = cached;
+          nextPath = pinned.path;
+          nextCommit = source.kind === 'github' ? pinned.commit : undefined;
+          nextDescription = parsed.description;
+        } else if (!options.offline && source.kind === 'github' && pinned.commit) {
+          const refetched = await acquireSkill(context, source, before.name, pinned.commit);
+          if (refetched.tree.digest !== pinned.digest || refetched.commit !== pinned.commit || refetched.path !== pinned.path) {
+            conflict(`Reviewed update snapshot for ${before.name} changed upstream; preview again`);
+          }
+          newTree = refetched.tree;
+          nextPath = refetched.path;
+          nextCommit = refetched.commit;
+          nextDescription = refetched.metadata.description;
+        } else {
+          conflict(`Reviewed update snapshot for ${before.name} is missing from cache; preview again`);
+        }
+      } else {
+        if (options.offline && before.source.kind === 'github') throw new SkillHubError(`Checking GitHub updates for ${before.name} needs network access`);
+        const acquired = await acquireSkill(context, source, before.name);
+        newTree = acquired.tree;
+        nextPath = acquired.path;
+        nextCommit = acquired.commit;
+        nextDescription = acquired.metadata.description;
+      }
+
+      const after: LockedSkill = { ...before, source, path: nextPath, commit: nextCommit, digest: newTree.digest, description: nextDescription };
       // Keep local metadata free of an undefined commit property for frozen compatibility.
-      if (!acquired.commit) delete after.commit;
-      entries.push(await prepare(context, before, after, oldTree, acquired.tree, options));
+      if (!nextCommit) delete after.commit;
+      entries.push(await prepare(context, before, after, oldTree, newTree, options));
     }
     return applyChanges(context, project, entries, 'update', options);
   });

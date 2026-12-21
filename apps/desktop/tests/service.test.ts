@@ -236,4 +236,32 @@ describe('Desktop service', () => {
     expect(applied.applied).toBe(true);
     expect(data(await service.verify({ frozen: true })).ok).toBe(true);
   });
+
+  test('supports multi-select staged update with TOCTOU-safe pinnedDigests through DesktopService', async () => {
+    const sourceTwo = join(root, 'sample-two');
+    await mkdir(sourceTwo);
+    await writeFile(join(sourceTwo, 'SKILL.md'), '---\nname: sample-two\ndescription: Two\n---\nTwo v1\n');
+    data(await service.addProject({ path: project }));
+    data(await service.initialize({ agents: ['codex'] }));
+    data(await service.addSkill({ source }));
+    data(await service.addSkill({ source: sourceTwo }));
+
+    await writeFile(join(source, 'SKILL.md'), skill('One v2 reviewed'));
+    await writeFile(join(sourceTwo, 'SKILL.md'), '---\nname: sample-two\ndescription: Two\n---\nTwo v2 reviewed\n');
+    const preview = data(await service.update({ names: ['sample', 'sample-two'], dryRun: true, stage: true, patch: true }));
+    expect(preview.versions).toHaveLength(2);
+    expect(preview.staged).toBe(true);
+
+    // Mutate source after preview; pinnedDigests must deploy the reviewed v2 snapshot
+    await writeFile(join(source, 'SKILL.md'), skill('Tampered v3'));
+    const applied = data(await service.update({
+      names: ['sample', 'sample-two'],
+      approve: preview.approvalToken,
+      pinnedDigests: preview.pinnedDigests,
+      requireReview: true,
+    }));
+    expect(applied.applied).toBe(true);
+    expect(data(await service.readSkillFile({ name: 'sample', filePath: 'SKILL.md' })).content).toContain('One v2 reviewed');
+    expect(data(await service.readSkillFile({ name: 'sample-two', filePath: 'SKILL.md' })).content).toContain('Two v2 reviewed');
+  });
 });

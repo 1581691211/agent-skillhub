@@ -165,6 +165,10 @@ const en = {
   batchAdoptNeedPreview: 'Step 1: Click "Preview plan" to scan and generate an approval token first.',
   batchAdoptBlockedHint: 'Blocked by risk policy — inspect findings above, uncheck risky skills, or adjust fail-on severity.',
   batchAdoptReadyToCommit: 'Preview passed. You can now confirm and apply.',
+  reviewMultiSelect: 'Multi-select queue', reviewPreviewSelected: 'Preview Selected',
+  reviewSelectUpdates: 'Select available updates', reviewSelectSafeUpdates: 'Select zero-new-risk',
+  reviewEvidenceScripts: 'Script changes', reviewEvidenceNetSecret: 'Net / secret signals',
+  reviewEvidenceShell: 'Shell / exec signals',
 } as const;
 
 export type Messages = Record<keyof typeof en, string>;
@@ -336,6 +340,10 @@ const zh: Messages = {
   batchAdoptNeedPreview: '第 1 步：请先点击「预览计划」完成安全扫描与策略检查，通过后即可确认接管。',
   batchAdoptBlockedHint: '策略或高危扫描未通过：请查看上方发现项，取消勾选风险技能或调低失败级别后重新预览。',
   batchAdoptReadyToCommit: '预览体检已通过，点击「确认批量接管」即可一次性落盘。',
+  reviewMultiSelect: '多选批量更新队列', reviewPreviewSelected: '预览所选更新',
+  reviewSelectUpdates: '全选有更新项', reviewSelectSafeUpdates: '仅选无新增风险',
+  reviewEvidenceScripts: '脚本新增/改动', reviewEvidenceNetSecret: '联网/凭据迹象',
+  reviewEvidenceShell: '命令/执行迹象',
 };
 
 export const messages: Record<'zh-CN' | 'en', Messages> = { 'zh-CN': zh, en };

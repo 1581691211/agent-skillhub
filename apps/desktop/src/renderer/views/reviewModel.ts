@@ -12,6 +12,7 @@ export const allLocked = '*';
 
 export interface ReviewDraft {
   target: string;
+  selectedNames?: string[];
   ref: string;
   offline: boolean;
   adopt: boolean;
@@ -21,7 +22,7 @@ export interface ReviewDraft {
 
 type ReviewOptions = Pick<ReviewDraft, 'offline' | 'adopt' | 'engine' | 'failOn'>;
 export type ReviewRequest =
-  | { operation: 'update'; input: ReviewOptions & ({ all: true } | { name: string; ref?: string }) }
+  | { operation: 'update'; input: ReviewOptions & ({ all: true } | { name: string; ref?: string } | { names: string[] }) }
   | { operation: 'rollback'; input: ReviewOptions & { name: string; to: string } };
 
 export interface ReviewState {
@@ -31,7 +32,7 @@ export interface ReviewState {
 }
 
 export function initialReviewState(prefs: Preferences): ReviewState {
-  return { draft: { target: allLocked, ref: '', offline: false, adopt: false,
+  return { draft: { target: allLocked, selectedNames: [], ref: '', offline: false, adopt: false,
     engine: prefs.scannerEngine, failOn: prefs.defaultFailOn }, revision: 0, preview: null };
 }
 
@@ -40,8 +41,11 @@ export function editReview(state: ReviewState, patch: Partial<ReviewDraft>): Rev
 }
 
 export function reviewRequest(draft: ReviewDraft, rollbackTo?: string): ReviewRequest {
-  const { target, ref, ...options } = draft;
+  const { target, selectedNames, ref, ...options } = draft;
   if (rollbackTo) return { operation: 'rollback', input: { ...options, name: target, to: rollbackTo } };
+  if (selectedNames && selectedNames.length > 0) {
+    return { operation: 'update', input: { ...options, names: [...new Set(selectedNames)] } };
+  }
   return { operation: 'update', input: target === allLocked ? { ...options, all: true }
     : { ...options, name: target, ref: ref.trim() || undefined } };
 }

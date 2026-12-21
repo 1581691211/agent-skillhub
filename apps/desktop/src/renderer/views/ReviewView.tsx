@@ -22,8 +22,27 @@ function ApprovalToken({ token, t }: { token?: string; t: Messages }) {
 function RiskDelta({ plan, t }: { plan: ReviewPlan; t: Messages }) {
   const counts = riskDeltaCounts(plan.versions);
   const highlights = plan.versions.flatMap(version => (version.highlights ?? []).map(item => ({ name: version.after.name, ...item })));
+  const addedScripts = plan.versions.flatMap(version => (version.evidence?.addedScripts ?? []).map(file => `${version.after.name}/${file}`));
+  const modifiedScripts = plan.versions.flatMap(version => (version.evidence?.modifiedScripts ?? []).map(file => `${version.after.name}/${file}`));
+  const hookChanges = plan.versions.flatMap(version => (version.evidence?.hookChanges ?? []).map(file => `${version.after.name}/${file}`));
+  const networkCount = plan.versions.reduce((sum, version) => sum + (version.evidence?.networkFindings.length ?? 0), 0);
+  const secretCount = plan.versions.reduce((sum, version) => sum + (version.evidence?.secretFindings.length ?? 0), 0);
+  const shellCount = plan.versions.reduce((sum, version) => sum + (version.evidence?.shellFindings.length ?? 0), 0);
+  const engineSummary = [...new Set(plan.versions.flatMap(version =>
+    (version.evidence?.coverageEngines ?? []).map(item => `${item.engine}@${item.version}${item.complete ? '' : ' (?)'}`)))];
+
   return <section className="inspector-section review-section">
-    <h2>{t.riskDelta}</h2>
+    <div className="section-heading">
+      <h2>{t.riskDelta}</h2>
+      {engineSummary.length > 0 && <span className="meta muted mono">{engineSummary.join(' · ')}</span>}
+    </div>
+    <div className="workspace-counts batch-adopt-counts">
+      <div><strong className="mono">{addedScripts.length + modifiedScripts.length}</strong><span>{t.reviewEvidenceScripts}</span></div>
+      <div><strong className="mono">{hookChanges.length}</strong><span>{t.discoverHookFiles}</span></div>
+      <div><strong className="mono">{networkCount + secretCount}</strong><span>{t.reviewEvidenceNetSecret}</span></div>
+      <div><strong className="mono">{shellCount}</strong><span>{t.reviewEvidenceShell}</span></div>
+    </div>
+    <p className="meta muted">{t.discoverStaticNotice}</p>
     {highlights.length > 0 && <div className="notice"><strong>{t.riskHighlights}</strong>
       <ul>{highlights.map((item, idx) => <li key={idx}><strong>{item.name}</strong> · {item.label}: <span className="mono">{item.detail}</span></li>)}</ul></div>}
     {riskKinds.map(kind => <div className="review-risk-group" key={kind}>
@@ -123,14 +142,17 @@ export function ReviewView({ preferences, t, busy, setBusy }: {
   }, [available, refreshId]);
 
   const skills = summary?.lock.skills ?? [];
+  const selectedNames = draft.selectedNames ?? [];
   const selected = skills.find(skill => skill.name === draft.target);
   const history = versions?.skills.find(skill => skill.name === draft.target)?.history ?? [];
   const disabled = busy || loading || !summary?.initialized || summary.pendingRecovery || !skills.length;
-  const validTarget = draft.target === allLocked || !!selected;
+  const validTarget = selectedNames.length > 0 || draft.target === allLocked || !!selected;
   const allowApply = !disabled && validTarget && canApplyReview(state);
   const gate = reviewGate(plan);
   const counts = plan ? riskDeltaCounts(plan.versions) : null;
-  const targetAgents = [...new Set((plan ? plan.versions.map(version => version.after) : draft.target === allLocked ? skills : selected ? [selected] : [])
+  const targetAgents = [...new Set((plan ? plan.versions.map(version => version.after)
+    : selectedNames.length > 0 ? skills.filter(skill => selectedNames.includes(skill.name))
+    : draft.target === allLocked ? skills : selected ? [selected] : [])
     .flatMap(skill => skill.agents))];
 
   function edit(patch: Partial<ReviewDraft>) {
@@ -139,13 +161,20 @@ export function ReviewView({ preferences, t, busy, setBusy }: {
     setNotice(null);
   }
 
+  function toggleSelectedSkill(skillName: string, checked: boolean) {
+    const next = checked
+      ? [...new Set([...selectedNames, skillName])]
+      : selectedNames.filter(item => item !== skillName);
+    edit({ selectedNames: next, ref: '' });
+  }
+
   function refresh() {
     edit({});
     setLoading(true);
     setRefreshId(value => value + 1);
   }
 
-  async function run(request: ReviewRequest, token?: string) {
+  async function run(request: ReviewRequest, token?: string, pinnedDigests?: ReviewPlan['pinnedDigests']) {
     if (disabled || !validTarget) return;
     const revision = state.revision + 1;
     setState(current => editReview(current, {}));
@@ -153,7 +182,9 @@ export function ReviewView({ preferences, t, busy, setBusy }: {
     setBusy(true);
     setError(null);
     setNotice(null);
-    const mode = token ? { dryRun: false, requireReview: true, approve: token, patch: true } : { dryRun: true, patch: true };
+    const mode = token
+      ? { dryRun: false, requireReview: true, approve: token, patch: true, ...(pinnedDigests && { pinnedDigests }) }
+      : { dryRun: true, patch: true, stage: true };
     try {
       const result = request.operation === 'update'
         ? await window.skillhub.update({ ...request.input, ...mode })
@@ -170,7 +201,8 @@ export function ReviewView({ preferences, t, busy, setBusy }: {
 
   function apply() {
     if (!allowApply || !state.preview) return;
-    void run(state.preview.request, state.preview.plan.approvalToken);
+    const pinned = state.preview.request.operation === 'update' ? state.preview.plan.pinnedDigests : undefined;
+    void run(state.preview.request, state.preview.plan.approvalToken, pinned);
   }
 
   async function runCheckUpdates() {
@@ -195,13 +227,29 @@ export function ReviewView({ preferences, t, busy, setBusy }: {
           <section className="inspector-section review-section">
             <h2>{t.updateTarget}</h2>
             <label className="review-field">{t.lockedSkills}<select disabled={disabled} value={draft.target}
-              onChange={event => edit({ target: event.target.value, ref: '' })}>
+              onChange={event => edit({ target: event.target.value, selectedNames: [], ref: '' })}>
               <option value={allLocked}>{t.allLockedSkills} ({skills.length})</option>
               {skills.map(skill => <option key={skill.name} value={skill.name}>{skill.name}</option>)}
             </select></label>
             {!skills.length && <p className="muted">{t.noLockedSkills}</p>}
-            {selected?.source.kind === 'github' && <label className="review-field">{t.optionalRef}<input maxLength={250} disabled={disabled} value={draft.ref}
+            {selected?.source.kind === 'github' && !selectedNames.length && <label className="review-field">{t.optionalRef}<input maxLength={250} disabled={disabled} value={draft.ref}
               onChange={event => edit({ ref: event.target.value })} /></label>}
+            {skills.length > 1 && <details className="discover-options" open={selectedNames.length > 0}>
+              <summary>{t.reviewMultiSelect} ({selectedNames.length})</summary>
+              <div className="discover-options-body">
+                <div className="project-actions">
+                  <button type="button" disabled={disabled} onClick={() => edit({ selectedNames: skills.map(skill => skill.name), ref: '' })}>{t.allSkills}</button>
+                  <button type="button" disabled={disabled || !selectedNames.length} onClick={() => edit({ selectedNames: [] })}>{t.clear}</button>
+                </div>
+                <div className="review-multi-list">
+                  {skills.map(skill => <label key={skill.name} className="check-label meta">
+                    <input type="checkbox" disabled={disabled} checked={selectedNames.includes(skill.name)}
+                      onChange={event => toggleSelectedSkill(skill.name, event.target.checked)} />
+                    <span>{skill.name}</span>
+                  </label>)}
+                </div>
+              </div>
+            </details>}
             <div className="project-actions"><label className="check-label"><input type="checkbox" disabled={disabled} checked={draft.offline}
               onChange={event => edit({ offline: event.target.checked })} />{t.offline}</label>
               <label className="check-label" title={t.adoptHelp}><input type="checkbox" disabled={disabled} checked={draft.adopt}
@@ -211,12 +259,29 @@ export function ReviewView({ preferences, t, busy, setBusy }: {
               <label>{t.failOn}<select disabled={disabled} value={draft.failOn}
                 onChange={event => edit({ failOn: event.target.value as ReviewDraft['failOn'] })}>{thresholds.map(level => <option key={level} value={level}>{t[level]}</option>)}</select></label></div>
             <div className="project-actions">
-              <button className="primary" disabled={disabled || !validTarget} onClick={() => void run(reviewRequest(draft))}>{t.previewUpdate}</button>
+              <button className="primary" disabled={disabled || !validTarget} onClick={() => void run(reviewRequest(draft))}>
+                {selectedNames.length > 0 ? `${t.reviewPreviewSelected} (${selectedNames.length})` : t.previewUpdate}
+              </button>
               <button disabled={disabled} onClick={() => void runCheckUpdates()}>{t.checkUpdates}</button>
             </div>
             {updateChecks && <div className="project-plan">
+              {updateChecks.some(entry => entry.status === 'update-available') && <div className="project-actions">
+                <button disabled={disabled} onClick={() => edit({
+                  selectedNames: updateChecks.filter(entry => entry.status === 'update-available').map(entry => entry.name),
+                  ref: '',
+                })}>{t.reviewSelectUpdates}</button>
+                <button disabled={disabled} onClick={() => edit({
+                  selectedNames: updateChecks.filter(entry => entry.status === 'update-available' && (entry.risk?.introduced ?? 0) === 0 && entry.coverageComplete !== false).map(entry => entry.name),
+                  ref: '',
+                })}>{t.reviewSelectSafeUpdates}</button>
+              </div>}
               {updateChecks.map(entry => <div className="location" key={entry.name}>
-                <div className="location-heading"><strong>{entry.name}</strong>
+                <div className="location-heading">
+                  {entry.status === 'update-available' ? <label className="check-label">
+                    <input type="checkbox" disabled={disabled} checked={selectedNames.includes(entry.name)}
+                      onChange={event => toggleSelectedSkill(entry.name, event.target.checked)} />
+                    <strong>{entry.name}</strong>
+                  </label> : <strong>{entry.name}</strong>}
                   <span className={'chip' + (entry.status === 'update-available' ? ' status-modified' : '')}>
                     {entry.status === 'update-available' ? t.updatesAvailable : entry.status === 'up-to-date' ? t.upToDate : entry.status === 'skipped-offline' ? t.skippedOffline : entry.error ?? t.operationError}
                   </span>
@@ -225,8 +290,8 @@ export function ReviewView({ preferences, t, busy, setBusy }: {
                   <div className="meta muted">+{entry.diff?.added ?? 0} ~{entry.diff?.modified ?? 0} -{entry.diff?.deleted ?? 0} · {t.riskDelta}: +{entry.risk?.introduced ?? 0}</div>
                   {entry.highlights && entry.highlights.length > 0 && <div className="meta">{entry.highlights.map(h => h.label).join(' · ')}</div>}
                   <button disabled={disabled} onClick={() => {
-                    const nextDraft = { ...draft, target: entry.name, ref: '' };
-                    edit({ target: entry.name, ref: '' });
+                    const nextDraft = { ...draft, target: entry.name, selectedNames: [], ref: '' };
+                    edit({ target: entry.name, selectedNames: [], ref: '' });
                     void run(reviewRequest(nextDraft));
                   }}>{t.previewUpdate}</button>
                 </>}

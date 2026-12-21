@@ -15,7 +15,13 @@ const mutation = { ...scan, dryRun: z.boolean().optional(), adopt: z.boolean().o
 const upgrade = {
   ...mutation, offline: z.boolean().optional(), patch: z.boolean().optional(),
   approve: z.string().regex(/^sha256:[a-f0-9]{64}$/).optional(), requireReview: z.boolean().optional(),
+  stage: z.boolean().optional(),
 };
+const pinnedSnapshot = z.strictObject({
+  digest,
+  commit: commit.optional(),
+  path: text.max(1024),
+});
 const noInput = z.strictObject({});
 
 export const inputs = {
@@ -66,8 +72,18 @@ export const inputs = {
   updatePolicy: z.strictObject({ policy: policySchema.nullable(), dryRun: z.boolean().optional() }),
   checkUpdates: z.strictObject({ ...scan, offline: z.boolean().optional() }),
   versions: z.strictObject({ name: name.optional() }),
-  update: z.strictObject({ ...upgrade, name: name.optional(), all: z.boolean().optional(), ref: text.max(250).optional() })
-    .refine(({ name, all, ref }) => Boolean(name) !== Boolean(all) && (!ref || Boolean(name)), 'Choose one Skill or all Skills'),
+  update: z.strictObject({
+    ...upgrade,
+    name: name.optional(),
+    all: z.boolean().optional(),
+    names: z.array(name).min(1).max(200).optional(),
+    pinnedDigests: z.record(name, pinnedSnapshot).optional(),
+    ref: text.max(250).optional(),
+  }).refine(
+    ({ name, all, names, ref }) =>
+      (Number(Boolean(name)) + Number(Boolean(all)) + Number(Boolean(names?.length))) === 1 && (!ref || Boolean(name)),
+    'Choose one Skill, selected Skills, or all Skills',
+  ),
   rollback: z.strictObject({ ...upgrade, name, to: text.max(250).optional() }),
   audit: z.strictObject({ ...scan, name: name.optional() }),
   exportAuditReport: z.strictObject({ ...scan, name: name.optional(), path: absolutePath, format: z.enum(['json', 'sarif']) }),
