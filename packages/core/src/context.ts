@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { detectAgents, getSupportedAgents } from 'skills';
 import { assertSafeDirectory, statOrNone } from './files.js';
 import { agentIds, physicalAgents, type AgentId, type MetadataKey, type Scope } from './model.js';
@@ -18,10 +18,18 @@ export interface Context {
 }
 
 const definitions = getSupportedAgents();
-function relativeAgentPath(agent: AgentId): string {
-  const path = definitions.find((definition) => definition.id === agent)?.projectSkillsDir;
-  if (!path) throw new Error(`SDK Agent registration is missing: ${agent}`);
-  return path;
+function relativeAgentPath(agent: AgentId, scope: Scope): string {
+  const definition = definitions.find((item) => item.id === agent);
+  if (!definition) throw new Error(`SDK Agent registration is missing: ${agent}`);
+  if (scope === 'user' && agent === 'antigravity') {
+    if (definition.globalSkillsDir) {
+      const rel = relative(homedir(), definition.globalSkillsDir);
+      if (rel && !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`)) return rel;
+    }
+    return join('.gemini', 'config', 'skills');
+  }
+  if (!definition.projectSkillsDir) throw new Error(`SDK Agent registration is missing: ${agent}`);
+  return definition.projectSkillsDir;
 }
 
 export async function createContext(cwd: string, scope: Scope): Promise<Context> {
@@ -35,7 +43,7 @@ export async function createContext(cwd: string, scope: Scope): Promise<Context>
   return {
     cwd: directory, scope, root, dataHome, configDir, stateDir, metadataRoot,
     metadataPaths: { manifest: join(configDir, 'skillhub.json'), lock: join(configDir, 'skillhub.lock.json'), state: join(stateDir, 'state.json') },
-    targetRoot: (agent) => join(root, relativeAgentPath(agent)),
+    targetRoot: (agent) => join(root, relativeAgentPath(agent, scope)),
   };
 }
 
@@ -65,7 +73,7 @@ export function visibleAgents(agent: AgentId, scope: Scope = 'project'): string[
 
 export function agentLocations(context: Context): AgentLocation[] {
   return [
-    ...physicalAgents(agentIds).map((agent) => ({ agent, path: context.targetRoot(agent), legacy: false, visibleTo: visibleAgents(agent, context.scope) })),
+    ...physicalAgents(agentIds, context.scope).map((agent) => ({ agent, path: context.targetRoot(agent), legacy: false, visibleTo: visibleAgents(agent, context.scope) })),
     { agent: 'codex', path: join(context.root, '.codex', 'skills'), legacy: true, visibleTo: ['codex'] },
     { agent: 'gemini-cli', path: join(context.root, '.gemini', 'skills'), legacy: true, visibleTo: ['gemini-cli'] },
   ];

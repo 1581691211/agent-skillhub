@@ -41,7 +41,7 @@ The schema is versioned. Manifest and lockfile dependency sets must match. An id
 
 An operation takes a workspace filesystem lock, attempts pending recovery, reads metadata, resolves and verifies desired content and builds a complete deployment plan. After verifying the current targets, it writes the journal. Each target is staged under its Agent parent, with the previous target moved to a temporary backup before replacement. Metadata is replaced atomically per file. A committed marker is recorded before cleaning backups. The next mutating command or `recover` can roll back a prepared operation or clean a committed one. Recovery compares digests to protect external changes.
 
-Project root and user root are explicit. Codex and Gemini request the same physical directory; the planner coalesces those requests as one canonical deployment. Standard Claude Code paths are managed separately. Alternate `.codex/skills` and `.gemini/skills` paths are included in read-only inventory. More complex path adapters will follow compatibility testing.
+Project root and user root are explicit. Codex, Gemini CLI and Antigravity share `.agents/skills` in project scope, so the planner coalesces them as one canonical deployment; in user scope, Antigravity deploys to its dedicated `~/.gemini/config/skills` directory while Codex and Gemini share `~/.agents/skills`. Standard Claude Code paths are managed separately. Alternate `.codex/skills` and `.gemini/skills` paths are included in read-only inventory. More complex path adapters will follow compatibility testing.
 
 ## Version and audit workflow
 

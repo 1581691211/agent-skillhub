@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { type Context, checkMetadataDirectory } from './context.js';
 import { conflict, errorMessage } from './errors.js';
 import { readText, stableJson } from './files.js';
-import { emptyLock, emptyManifest, emptyState, lockSchema, manifestSchema, stateSchema, type Lock, type Manifest, type State, type MetadataSnapshot } from './model.js';
+import { emptyLock, emptyManifest, emptyState, lockSchema, manifestSchema, physicalAgent, stateSchema, type Lock, type Manifest, type State, type MetadataSnapshot } from './model.js';
 
 export interface ProjectData { manifest: Manifest; lock: Lock; state: State; snapshot: MetadataSnapshot; initialized: boolean }
 
@@ -21,6 +21,7 @@ export async function readProject(context: Context): Promise<ProjectData> {
     const manifest = snapshot.manifest === null ? emptyManifest() : manifestSchema.parse(JSON.parse(snapshot.manifest));
     const lock = snapshot.lock === null ? emptyLock() : lockSchema.parse(JSON.parse(snapshot.lock));
     const state = snapshot.state === null ? emptyState() : stateSchema.parse(JSON.parse(snapshot.state));
+    if (state.deployments.some((entry) => entry.agent !== physicalAgent(entry.agent, context.scope))) conflict('Non-canonical deployed target for current scope.');
     if (snapshot.manifest === null && state.deployments.length) conflict('Local deployment state exists without its manifest and lockfile.');
     if (manifest.skills.length !== lock.skills.length) conflict('Manifest and lockfile have different Skill sets.');
     for (const entry of manifest.skills) {

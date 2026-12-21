@@ -114,7 +114,7 @@ export async function removeSkill(context: Context, name: string, dryRun = false
     const project = await readProject(context);
     const locked = project.lock.skills.find((skill) => skill.name === name);
     if (!locked) throw new SkillHubError(`Skill is not in the lockfile: ${name}`);
-    for (const agent of physicalAgents(locked.agents)) {
+    for (const agent of physicalAgents(locked.agents, context.scope)) {
       if (!project.state.deployments.some((entry) => entry.name === name && entry.agent === agent) && await targetDigest(context, agent, name) !== null) {
         conflict(`Unmanaged directory cannot be removed: ${join(context.targetRoot(agent), name)}`);
       }
@@ -139,7 +139,7 @@ export async function verify(context: Context, threshold: Severity | 'none' = 'n
   if (inventory.pendingRecovery) issues.push('An interrupted transaction requires recovery');
   const findings = [];
   for (const locked of project.lock.skills) {
-    for (const agent of physicalAgents(locked.agents)) {
+    for (const agent of physicalAgents(locked.agents, context.scope)) {
       const item = inventory.items.find((entry) => !entry.legacy && entry.agent === agent && entry.name === locked.name);
       if (item?.status !== 'tracked' || item.digest !== locked.digest) issues.push(`${locked.name} (${agent}): ${item?.status ?? 'missing'}`);
       if (item?.sameNameConflict) issues.push(`${locked.name} (${agent}): conflicting content also discovered under the same name`);
@@ -148,7 +148,7 @@ export async function verify(context: Context, threshold: Severity | 'none' = 'n
     }
   }
   for (const deployed of project.state.deployments) {
-    if (!project.lock.skills.some((skill) => skill.name === deployed.name && physicalAgents(skill.agents).includes(deployed.agent))) issues.push(`${deployed.name} (${deployed.agent}): stale deployment`);
+    if (!project.lock.skills.some((skill) => skill.name === deployed.name && physicalAgents(skill.agents, context.scope).includes(deployed.agent))) issues.push(`${deployed.name} (${deployed.agent}): stale deployment`);
   }
   const policyFailed = exceedsThreshold(findings, threshold);
   return { ok: !issues.length && !policyFailed, issues, policyFailed, threshold, scannerVersion: SCANNER_VERSION, findings, checked: project.lock.skills.length };

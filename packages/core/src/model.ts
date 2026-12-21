@@ -1,13 +1,19 @@
 import { z } from 'zod';
 import { DIGEST_PATTERN, validName } from './files.js';
 
-export const agentIds = ['codex', 'claude-code', 'gemini-cli'] as const;
+export const agentIds = ['codex', 'claude-code', 'gemini-cli', 'antigravity'] as const;
 export const agentSchema = z.enum(agentIds);
 export type AgentId = z.infer<typeof agentSchema>;
 export const defaultAgents: AgentId[] = ['codex', 'claude-code'];
-/** Codex and Gemini discover the same managed .agents/skills directory. */
-export function physicalAgent(agent: AgentId): AgentId { return agent === 'gemini-cli' ? 'codex' : agent; }
-export function physicalAgents(agents: readonly AgentId[]): AgentId[] { return [...new Set(agents.map(physicalAgent))]; }
+/** Codex and Gemini share .agents/skills; Antigravity shares it in project scope and uses ~/.gemini/config/skills in user scope. */
+export function physicalAgent(agent: AgentId, scope: Scope = 'project'): AgentId {
+  if (agent === 'gemini-cli') return 'codex';
+  if (agent === 'antigravity' && scope === 'project') return 'codex';
+  return agent;
+}
+export function physicalAgents(agents: readonly AgentId[], scope: Scope = 'project'): AgentId[] {
+  return [...new Set(agents.map((agent) => physicalAgent(agent, scope)))];
+}
 export const scopeSchema = z.enum(['project', 'user']);
 export type Scope = z.infer<typeof scopeSchema>;
 export const nameSchema = z.string().refine(validName, 'Invalid Skill name');
@@ -65,7 +71,7 @@ export const versionSchema = z.object({
 export type VersionRecord = z.infer<typeof versionSchema>;
 export const stateSchema = z.object({
   schemaVersion: z.literal(1),
-  deployments: z.array(deploymentSchema).refine((items) => items.every((item) => item.agent === physicalAgent(item.agent)) && new Set(items.map((item) => `${item.agent}/${item.name}`)).size === items.length, 'Duplicate or non-canonical deployed target'),
+  deployments: z.array(deploymentSchema).refine((items) => items.every((item) => item.agent === physicalAgent(item.agent, 'project') || item.agent === physicalAgent(item.agent, 'user')) && new Set(items.map((item) => `${item.agent}/${item.name}`)).size === items.length, 'Duplicate or non-canonical deployed target'),
   history: z.array(versionSchema).refine((items) => new Set(items.map((item) => item.id)).size === items.length, 'Duplicate history ID').default([]),
 }).strict();
 export type State = z.infer<typeof stateSchema>;

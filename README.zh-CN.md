@@ -31,7 +31,7 @@ pnpm cli remove code-review
 
 ## 已实现功能
 
-- 支持 Codex、Claude Code、Gemini CLI 的项目级与用户级目录；Codex 与 Gemini 的 `.agents/skills` 共用物理部署，其他可见 Agent 和替代目录通过清单展示。
+- 支持 Codex、Claude Code、Gemini CLI、Antigravity 的项目级与用户级目录；项目级中 Codex、Gemini CLI 与 Antigravity 共用 `.agents/skills` 物理部署，用户级中 Antigravity 使用专用目录 `~/.gemini/config/skills`，其他可见 Agent 和替代目录通过清单展示。
 - 复用 Vercel `skills@1.11.0` SDK 获取指定的公共 GitHub Skill，记录完整 Git commit；本地单个 Skill 文件夹通过格式校验后导入。
 - 复制部署、内容 SHA-256 校验、版本锁文件、固定版本离线恢复。
 - 区分托管、外部管理、缺失、修改和冲突状态，保护手工编辑。

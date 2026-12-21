@@ -39,7 +39,7 @@ export async function getLockedTree(context: Context, skill: LockedSkill, offlin
   const cached = await readObject(context, skill.digest);
   if (cached) { parseSkill(cached, skill.name); return cached; }
   // A verified on-disk copy can recover a missing cache object, including pre-v0.2 deployments.
-  for (const agent of physicalAgents(skill.agents)) {
+  for (const agent of physicalAgents(skill.agents, context.scope)) {
     const folder = join(context.targetRoot(agent), skill.name);
     try {
       await assertSafeDirectory(context.root, folder);

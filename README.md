@@ -6,7 +6,7 @@ Local-first, reproducible management for AI Agent Skills. Manage a project's Ski
 
 ## Status
 
-This is a locally tested CLI + Windows Desktop Beta. Codex, Claude Code and Gemini CLI are the managed targets. The source and Agent registry provider is the published [`skills@1.11.0`](https://github.com/vercel-labs/skills) SDK. Both the CLI and Electron Desktop GUI share `@skillhub/core` for real deployments, immutable cache, local ownership, version history, review decisions, security audits, and transaction recovery.
+This is a locally tested CLI + Windows Desktop Beta. Codex, Claude Code, Gemini CLI and Antigravity are the managed targets. The source and Agent registry provider is the published [`skills@1.11.0`](https://github.com/vercel-labs/skills) SDK. Both the CLI and Electron Desktop GUI share `@skillhub/core` for real deployments, immutable cache, local ownership, version history, review decisions, security audits, and transaction recovery.
 
 ## Quick start
 
@@ -86,8 +86,9 @@ Exit codes: `0` success, `1` invalid input, operational error or incomplete requ
 | Codex | `.agents/skills` | `~/.agents/skills` |
 | Claude Code | `.claude/skills` | `~/.claude/skills` |
 | Gemini CLI | `.agents/skills` (shared) | `~/.agents/skills` (shared) |
+| Antigravity | `.agents/skills` (shared) | `~/.gemini/config/skills` |
 
-Codex and Gemini use one physical managed directory; one deployment plan step covers both requested Agents. Other registered Agents may discover the shared directory, and the plan reports potential visibility. Alternate `.codex/skills` and `.gemini/skills` paths are included in read-only inventory. Custom roots, nested-scope management and plugin/system discovery are future work.
+Codex, Gemini CLI and Antigravity share `.agents/skills` in project scope, so one deployment plan step covers all requested shared Agents. In user scope, Antigravity uses its dedicated `~/.gemini/config/skills` directory while Codex and Gemini share `~/.agents/skills`. Other registered Agents may discover the shared directory, and the plan reports potential visibility. Alternate `.codex/skills` and `.gemini/skills` paths are included in read-only inventory. Custom roots, nested-scope management and plugin/system discovery are future work.
 
 ## Reproducibility and ownership
 

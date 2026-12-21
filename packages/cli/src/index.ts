@@ -2,7 +2,7 @@
 import { resolve } from 'node:path';
 import { Command, CommanderError, Option } from 'commander';
 import {
-  addSkill, detectedLocations, createContext, errorMessage, initialize, inspect, recover, removeSkill, restore,
+  addSkill, agentIds, detectedLocations, createContext, errorMessage, initialize, inspect, recover, removeSkill, restore,
   scanScope, markNameConflicts, SkillHubError, verify, versions, update, rollback, audit, auditSarif, writeAuditReport, importVercelLock,
   type AgentId, type Change, type Scope, type UpdateOptions, type RollbackOptions, type ScanOptions, type ImportOptions,
 } from '@skillhub/core';
@@ -27,7 +27,7 @@ function scope(defaultScope: Scope = 'project'): Scope {
 function agents(value?: string): AgentId[] | undefined {
   if (value === undefined) return undefined;
   const ids = value.split(',').map((id) => id.trim());
-  if (ids.some((id) => id !== 'codex' && id !== 'claude-code' && id !== 'gemini-cli')) throw new SkillHubError('Supported agents: codex, claude-code, gemini-cli');
+  if (ids.some((id) => !(agentIds as readonly string[]).includes(id))) throw new SkillHubError(`Supported agents: ${agentIds.join(', ')}`);
   return ids as AgentId[];
 }
 

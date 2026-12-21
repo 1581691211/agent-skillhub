@@ -27,8 +27,8 @@ export async function planDeployment(context: Context, desired: LockedSkill[], s
   }
 
   for (const skill of desired.filter((entry) => selected(entry.name))) {
-    for (const agent of physicalAgents(skill.agents)) {
-      const requestedAgents = skill.agents.filter((item) => physicalAgent(item) === agent);
+    for (const agent of physicalAgents(skill.agents, context.scope)) {
+      const requestedAgents = skill.agents.filter((item) => physicalAgent(item, context.scope) === agent);
       const prior = state.deployments.find((entry) => entry.name === skill.name && entry.agent === agent);
       const actual = await targetDigest(context, agent, skill.name);
       if (actual === null) record(agent, skill.name, 'install', null, skill.digest, requestedAgents);

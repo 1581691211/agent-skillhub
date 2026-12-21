@@ -14,7 +14,7 @@ import { readObject } from './store.js';
 const stepSchema = z.object({
   agent: agentSchema, name: nameSchema,
   oldDigest: digestSchema.nullable(), newDigest: digestSchema.nullable(),
-}).strict().refine((step) => step.oldDigest !== step.newDigest && step.agent === physicalAgent(step.agent));
+}).strict().refine((step) => step.oldDigest !== step.newDigest && (step.agent === physicalAgent(step.agent, 'project') || step.agent === physicalAgent(step.agent, 'user')));
 export type Step = z.infer<typeof stepSchema>;
 const snapshotSchema = z.object({ manifest: z.string().nullable(), lock: z.string().nullable(), state: z.string().nullable() }).strict();
 const journalSchema = z.object({
@@ -96,6 +96,7 @@ export async function recoverInterrupted(context: Context): Promise<boolean> {
   let journal: Journal;
   try { journal = journalSchema.parse(JSON.parse(text)); }
   catch (error) { conflict(`Invalid recovery journal: ${errorMessage(error)}`); }
+  if (journal.steps.some((step) => step.agent !== physicalAgent(step.agent, context.scope))) conflict('Invalid recovery journal: non-canonical target agent for scope');
   if (journal.phase === 'committed') await cleanup(context, journal);
   else await rollback(context, journal);
   return true;
@@ -118,6 +119,7 @@ export async function applyTransaction(context: Context, steps: Step[], before: 
   if (!steps.length && isDeepStrictEqual(before, after)) return;
 
   for (const step of steps) {
+    if (step.agent !== physicalAgent(step.agent, context.scope)) conflict(`Non-canonical deployment target for scope: ${step.agent}`);
     await checkTarget(context, step);
     if (step.newDigest && !await readObject(context, step.newDigest)) throw new SkillHubError(`Missing object ${step.newDigest}`);
   }
