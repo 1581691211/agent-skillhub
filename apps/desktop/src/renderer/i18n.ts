@@ -161,6 +161,10 @@ const en = {
   batchAdoptChooseConflict: 'Same-name conflict with different contents — choose which copy to lock:',
   batchAdoptSkippedDetails: 'Skipped non-adoptable entries (symlinks / invalid)',
   batchAdoptConfirmBtn: 'Confirm Batch Adopt', batchAdoptSuccess: 'Batch adopted:',
+  batchAdoptNeedSelection: 'Select at least one skill above to continue.',
+  batchAdoptNeedPreview: 'Step 1: Click "Preview plan" to scan and generate an approval token first.',
+  batchAdoptBlockedHint: 'Blocked by risk policy — inspect findings above, uncheck risky skills, or adjust fail-on severity.',
+  batchAdoptReadyToCommit: 'Preview passed. You can now confirm and apply.',
 } as const;
 
 export type Messages = Record<keyof typeof en, string>;
@@ -328,6 +332,10 @@ const zh: Messages = {
   batchAdoptChooseConflict: '检测到同名但内容不同的多份副本，请手动指定要锁定的那一份：',
   batchAdoptSkippedDetails: '已跳过项（符号链接或格式无效）',
   batchAdoptConfirmBtn: '确认批量接管', batchAdoptSuccess: '已批量接管：',
+  batchAdoptNeedSelection: '请先在上方勾选至少一个技能。',
+  batchAdoptNeedPreview: '第 1 步：请先点击「预览计划」完成安全扫描与策略检查，通过后即可确认接管。',
+  batchAdoptBlockedHint: '策略或高危扫描未通过：请查看上方发现项，取消勾选风险技能或调低失败级别后重新预览。',
+  batchAdoptReadyToCommit: '预览体检已通过，点击「确认批量接管」即可一次性落盘。',
 };
 
 export const messages: Record<'zh-CN' | 'en', Messages> = { 'zh-CN': zh, en };

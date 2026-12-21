@@ -321,3 +321,4 @@ nav { display: grid; gap: 4px; }
 .batch-variant-meta { display: grid; gap: 3px; min-width: 0; flex: 1; }
 .batch-agent-targets { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 6px; border-top: 1px solid var(--border); }
 .batch-adopt-preview { border-top: 1px solid var(--border); padding-top: 12px; }
+.batch-adopt-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 8px; border-top: 1px solid var(--border); }

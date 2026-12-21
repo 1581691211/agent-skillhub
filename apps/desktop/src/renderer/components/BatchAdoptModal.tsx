@@ -24,6 +24,7 @@ export function BatchAdoptModal({ open, onClose, onAdopted, t, defaultEngine = '
   defaultFailOn?: Preferences['defaultFailOn'];
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
   const headingId = useId();
   const [scan, setScan] = useState<ScanAdoptCandidatesResult | null>(null);
   const [choices, setChoices] = useState<BatchChoices>({});
@@ -145,7 +146,10 @@ export function BatchAdoptModal({ open, onClose, onAdopted, t, defaultEngine = '
         failOn,
         dryRun: true,
       });
-      if (res.ok) setPreview({ key: currentKey, result: res.data });
+      if (res.ok) {
+        setPreview({ key: currentKey, result: res.data });
+        requestAnimationFrame(() => previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
+      }
       else setError(res.error.message);
     } catch (cause) {
       setError(String(cause));
@@ -294,7 +298,7 @@ export function BatchAdoptModal({ open, onClose, onAdopted, t, defaultEngine = '
         </ul>
       </details>}
 
-      {preview && <div className="project-plan batch-adopt-preview">
+      {preview && <div ref={previewRef} className="project-plan batch-adopt-preview">
         <div className="section-heading">
           <h3>{t.plannedChanges} <span className="mono muted">{preview.result.changes.length}</span></h3>
           <StateBadge state={batchCheckState(preview.result)} t={t} />
@@ -304,9 +308,15 @@ export function BatchAdoptModal({ open, onClose, onAdopted, t, defaultEngine = '
           {preview.result.coverageComplete ? t.coverageComplete : t.scanIncomplete}
         </div>
         {previewStale && <div className="notice">{t.discoverTokenStale}</div>}
-        {preview.result.policyViolations.length > 0 && <div className="workspace-banner" role="alert">
+        {preview.result.policyFailed && <div className="workspace-banner" role="alert">
           <strong>{t.policyBlocked}</strong>
-          <ul>{preview.result.policyViolations.map(item => <li key={item}>{item}</li>)}</ul>
+          <ul>
+            {preview.result.policyViolations.map(item => <li key={item}>{item}</li>)}
+            {preview.result.adopted.flatMap(member => member.findings.map((finding, idx) =>
+              <li key={`${member.skill.name}-${idx}`} className="mono">
+                [{member.skill.name}] {t[finding.severity]} · {finding.rule}: {finding.message}
+              </li>))}
+          </ul>
         </div>}
         <div className="review-token">
           <span className="meta muted">{t.approvalToken}</span>
@@ -324,14 +334,31 @@ export function BatchAdoptModal({ open, onClose, onAdopted, t, defaultEngine = '
         </div>}
       </div>}
 
-      <div className="dialog-actions">
-        <button disabled={working} onClick={onClose}>{t.cancel}</button>
-        <button disabled={working || !selections.length || scan.pendingRecovery} onClick={() => void runPreview()}>
-          {submitting ? t.working : t.previewPlan}
-        </button>
-        <button className="primary" disabled={working || !commitAllowed || scan.pendingRecovery} onClick={() => void runCommit()}>
-          {submitting ? t.working : t.batchAdoptConfirmBtn}
-        </button>
+      <div className="batch-adopt-footer">
+        <span className="meta muted">
+          {!selections.length
+            ? t.batchAdoptNeedSelection
+            : !preview || previewStale
+              ? t.batchAdoptNeedPreview
+              : !preview.result.coverageComplete
+                ? t.scanIncomplete
+                : preview.result.policyFailed
+                  ? t.batchAdoptBlockedHint
+                  : t.batchAdoptReadyToCommit}
+        </span>
+        <div className="dialog-actions">
+          <button disabled={working} onClick={onClose}>{t.cancel}</button>
+          <button className={!commitAllowed ? 'primary' : undefined}
+            disabled={working || !selections.length || scan.pendingRecovery}
+            onClick={() => void runPreview()}>
+            {submitting ? t.working : t.previewPlan}
+          </button>
+          <button className={commitAllowed ? 'primary' : undefined}
+            disabled={working || !commitAllowed || scan.pendingRecovery}
+            onClick={() => void runCommit()}>
+            {submitting ? t.working : t.batchAdoptConfirmBtn}
+          </button>
+        </div>
       </div>
     </div>}
   </dialog>;
