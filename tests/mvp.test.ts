@@ -1,11 +1,12 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { cp, mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { addSkill, createContext, projectSummary, readSkillFile, SkillHubError } from '../packages/core/src/index.js';
 
 const cli = resolve('packages/cli/dist/skillhub.js');
 let root: string;
@@ -396,4 +397,114 @@ describe('SkillHub MVP CLI', () => {
     run(['restore', '--frozen', '--offline']);
     expect(run(['verify']).ok).toBe(true);
   }, 120_000);
+});
+
+describe('Core read-only GUI helpers', () => {
+  beforeEach(() => {
+    vi.stubEnv('SKILLHUB_HOME', dataHome);
+    vi.stubEnv('SKILLHUB_USER_HOME', userHome);
+  });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  test('summarizes an empty scope without creating any directories or metadata', async () => {
+    for (const scope of ['project', 'user'] as const) {
+      const context = await createContext(project, scope);
+      expect(await projectSummary(context)).toEqual({
+        scope, root: context.root, dataHome: context.dataHome, initialized: false, pendingRecovery: false,
+        manifest: { schemaVersion: 1, agents: ['codex', 'claude-code'], skills: [] },
+        lock: { schemaVersion: 1, digestAlgorithm: 'sha256-tree-v1', skills: [] },
+        deployments: [], historyCount: 0, warnings: [],
+      });
+    }
+    expect(await readdir(project)).toEqual([]);
+    expect(await readdir(userHome)).toEqual([]);
+    expect(await exists(dataHome)).toBe(false);
+  });
+
+  test('summarizes installed metadata and reports pending recovery without modifying either', async () => {
+    const context = await createContext(project, 'project');
+    const src = await skill(source('review'), 'review');
+    const added = await addSkill(context, src, { agents: ['codex'] });
+    const stateFile = context.metadataPaths.state;
+    const journal = join(context.stateDir, 'transaction.json');
+    await writeFile(journal, '{}');
+    const paths = [manifestPath(), lockPath(), stateFile, journal];
+    const before = await Promise.all(paths.map(snapshot));
+    expect(await projectSummary(context)).toEqual({
+      scope: 'project', root: context.root, dataHome: context.dataHome, initialized: true, pendingRecovery: true,
+      manifest: JSON.parse(before[0]!), lock: JSON.parse(before[1]!),
+      deployments: [{ name: 'review', agent: 'codex', digest: added.skill.digest }],
+      historyCount: 1, warnings: [],
+    });
+    expect(await Promise.all(paths.map(snapshot))).toEqual(before);
+  });
+
+  test('prefers the locked cache but reads explicitly selected current and legacy disk files', async () => {
+    const context = await createContext(project, 'project');
+    const src = await skill(source('review'), 'review');
+    await mkdir(join(src, 'references'));
+    await writeFile(join(src, 'references', 'style.md'), 'Cached text');
+    const added = await addSkill(context, src, { agents: ['codex'] });
+    await writeFile(join(target('codex', 'review'), 'references', 'style.md'), 'Disk text');
+    await skill(join(project, '.codex', 'skills', 'review'), 'review', 'Legacy text');
+    expect(await readSkillFile(context, 'review', './references//style.md')).toEqual({
+      name: 'review', path: 'references/style.md', size: 11, binary: false, truncated: false,
+      content: 'Cached text', digest: added.skill.digest, source: 'cache',
+    });
+    expect(await readSkillFile(context, 'review', 'references/style.md', { agent: 'codex' }))
+      .toMatchObject({ source: 'disk', content: 'Disk text' });
+    expect(await readSkillFile(context, 'review', 'SKILL.md', { agent: 'codex', legacy: true }))
+      .toMatchObject({ source: 'disk', content: text('review', 'Legacy text') });
+    await rm(join(dataHome, 'objects', 'sha256', added.skill.digest.slice(7)), { recursive: true });
+    expect(await readSkillFile(context, 'review', 'references/style.md'))
+      .toMatchObject({ source: 'disk', content: 'Disk text' });
+    expect(await exists(join(dataHome, 'objects', 'sha256', added.skill.digest.slice(7)))).toBe(false);
+  });
+
+  test('falls back to a safe untracked location and skips linked directories', async () => {
+    const context = await createContext(project, 'project');
+    const folder = await skill(target('codex', 'review'), 'review');
+    const linked = target('claude-code', 'review');
+    await mkdir(join(linked, '..'), { recursive: true });
+    await symlink(folder, linked, 'junction');
+    expect(await readSkillFile(context, 'review', 'SKILL.md'))
+      .toMatchObject({ source: 'disk', content: text('review'), digest: expect.stringMatching(/^sha256:/) });
+    await expect(readSkillFile(context, 'review', 'SKILL.md', { agent: 'claude-code' })).rejects.toBeInstanceOf(SkillHubError);
+    expect(await exists(manifestPath())).toBe(false);
+    expect(await exists(dataHome)).toBe(false);
+    expect(await exists(context.stateDir)).toBe(false);
+  });
+
+  test('bounds text previews by bytes, including defaults, clamping and split UTF-8 characters', async () => {
+    const context = await createContext(project, 'project');
+    const folder = await skill(target('codex', 'review'), 'review');
+    const content = 'a'.repeat(1023) + '€' + 'b'.repeat(1024 * 1024);
+    await writeFile(join(folder, 'large.txt'), content);
+    const small = await readSkillFile(context, 'review', 'large.txt', { maxBytes: 1 });
+    expect(small).toMatchObject({ binary: false, truncated: true, size: Buffer.byteLength(content), content: 'a'.repeat(1023) });
+    expect((await readSkillFile(context, 'review', 'large.txt')).content).toBe(content.slice(0, 256 * 1024 - 2));
+    expect((await readSkillFile(context, 'review', 'large.txt', { maxBytes: 2 * 1024 * 1024 })).content)
+      .toBe(content.slice(0, 1024 * 1024 - 2));
+  });
+
+  test('detects NUL and invalid UTF-8 throughout a file, including beyond the preview limit', async () => {
+    const context = await createContext(project, 'project');
+    const folder = await skill(target('codex', 'review'), 'review');
+    await writeFile(join(folder, 'null-byte.bin'), Buffer.from([65, 0, 66]));
+    await writeFile(join(folder, 'invalid.bin'), Buffer.concat([Buffer.alloc(1024, 65), Buffer.from([255])]));
+    expect(await readSkillFile(context, 'review', 'null-byte.bin'))
+      .toMatchObject({ binary: true, truncated: false, size: 3, content: null });
+    expect(await readSkillFile(context, 'review', 'invalid.bin', { maxBytes: 1024 }))
+      .toMatchObject({ binary: true, truncated: true, size: 1025, content: null });
+  });
+
+  test('rejects invalid names, unsafe paths and nonexistent files', async () => {
+    const context = await createContext(project, 'project');
+    await skill(target('codex', 'review'), 'review');
+    for (const filePath of ['', '.', '../SKILL.md', 'refs/../SKILL.md', '/SKILL.md', 'C:SKILL.md', 'C:/SKILL.md', './D:/SKILL.md', 'refs\\SKILL.md', 'SKILL.md\0']) {
+      await expect(readSkillFile(context, 'review', filePath)).rejects.toThrow(/Invalid Skill file path/);
+    }
+    await expect(readSkillFile(context, '../review', 'SKILL.md')).rejects.toBeInstanceOf(SkillHubError);
+    await expect(readSkillFile(context, 'review', 'missing.txt')).rejects.toBeInstanceOf(SkillHubError);
+  });
 });

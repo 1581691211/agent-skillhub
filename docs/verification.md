@@ -1,5 +1,22 @@
 # Verification history
 
+## v0.3.0 Desktop Beta verification
+
+Verified locally on Windows with Node.js 24.16.0, pnpm 11.25.0 and Electron 45.8.2.
+
+| Check | Result |
+| --- | --- |
+| Workspace TypeScript composite check (`pnpm typecheck`) | Pass |
+| Desktop build (`pnpm desktop:build`, Main + CJS Preload + Vite Renderer) | Pass |
+| Desktop unit & service tests (`pnpm desktop:test`) | 27/27 pass (7 test files: preferences, service, SafeMarkdown, libraryModel, projectsModel, reviewModel, auditModel) |
+| Core read-only GUI helpers + v0.1/v0.2 CLI regression (`pnpm test`) | 23/23 local pass (3 opt-in live network/Cisco tests skipped) |
+| Real Electron dev E2E smoke (`pnpm desktop:smoke`) | Pass (25/25 checks, 0 console/page/load errors, sandbox & SafeMarkdown XSS/link/image guards verified) |
+| Windows portable packaging (`pnpm desktop:pack`) | Pass (`apps/desktop/release/SkillHub-win32-x64/SkillHub.exe`, pruned runtime deps only) |
+| Real Electron packaged E2E smoke (`--exe .../SkillHub.exe`) | Pass (`packaged: true`, 25/25 checks, 0 console/page/load errors) |
+| `pnpm audit --json` (full workspace incl. Electron/React/Vite) | Zero reported advisories |
+
+Pending external verification: macOS/Linux desktop packaging, GitHub-hosted three-OS CI runs, and optional online Discover catalog integration (planned for v0.3.1).
+
 ## v0.2.0 Alpha verification
 
 Verified locally on Windows with Node.js 24.16.0, pnpm 11.25.0, Python 3.13.14 and Cisco Skill Scanner 2.3.3 installed in an isolated Python environment.

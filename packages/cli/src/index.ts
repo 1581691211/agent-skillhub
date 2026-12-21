@@ -11,7 +11,7 @@ type GlobalOptions = { cwd: string; scope?: Scope | 'all'; json?: boolean };
 type RiskThreshold = 'none' | 'info' | 'low' | 'medium' | 'high' | 'critical';
 const riskThresholds = ['none', 'info', 'low', 'medium', 'high', 'critical'];
 const program = new Command();
-program.name('skillhub').description('Manage and reproduce Agent Skills across projects.').version('0.2.0')
+program.name('skillhub').description('Manage and reproduce Agent Skills across projects.').version('0.3.0')
   .option('--cwd <directory>', 'Project root', process.cwd())
   .addOption(new Option('--scope <scope>', 'Target scope').choices(['project', 'user', 'all']))
   .option('--json', 'Machine-readable output')

@@ -3,6 +3,8 @@
 ```mermaid
 flowchart TD
   CLI[Commander CLI] --> Core[SkillHub Core]
+  GUI[Electron Desktop GUI] --> IPC[Sandboxed Preload + Allowlisted IPC]
+  IPC --> Core
   Core --> SDK[skills SDK]
   SDK --> Stage[Isolated source staging]
   Core --> Local[Local Skill reader]
@@ -30,6 +32,7 @@ The CLI maps input to core operations and stable JSON results. The core resolves
 - `skillhub.lock.json` pins the same dependency set to an exact Git commit where applicable and an algorithm-tagged content digest.
 - `.skillhub/state.json` stores ownership records per Skill and physical Agent target, version snapshots and optional review records. The added history defaults to an empty list for compatible v0.1 state. User-scope state lives under the data directory.
 - `.skillhub/transaction.json` stores before and after metadata, expected original/new digests and planned target changes before writing them.
+- `<dataHome>/desktop.json` stores desktop-only preferences (saved project paths, active scope, theme, language, default scanner/threshold and optional Cisco path) without modifying project repositories.
 - Objects are kept in `<dataHome>/objects/sha256/<digest>` and verified before deployment and cache reuse.
 
 The schema is versioned. Manifest and lockfile dependency sets must match. An identical existing target without ownership can be adopted explicitly. Drifted or unrelated directories produce conflicts. The v1 hash uses sorted UTF-8 relative file paths, NUL-delimited lengths and exact bytes, with portable path separators. Relative filenames, sizes and bytes are covered; permissions, timestamps and empty directories are outside this fingerprint.

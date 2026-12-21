@@ -1,4 +1,4 @@
-# SkillHub v0.2.0 Alpha
+# SkillHub v0.3.0 Desktop Beta
 
 本地优先的跨 Agent Skills 管理工具。通过可移植的配置、固定版本锁文件和实际部署状态，让个人开发者与团队能够复现 AI Agent 的能力环境。
 
@@ -82,8 +82,17 @@ Vercel 已有项目可用 `pnpm cli import-lock skills-lock.json --agent codex -
 
 ## 当前界面与边界
 
-Alpha 采用复制部署和标准 Agent 路径。实际触发效果以对应 Agent 的运行环境为准。内置安全扫描为启发式规则，Cisco 扩展提供进一步分析；安全结论需要结合扫描覆盖和内容审阅。需要阻断 CI 时可选择 `audit --fail-on high`。CLI 可在 PowerShell、CMD、Git Bash 和 IDE 终端使用；安装 npm 包后直接运行 `skillhub` 即可。桌面 GUI、远程搜索及更多 Agent 扩展将在后续版本实现。
+v0.3.0 Beta 已新增基于 Electron + React + Vite 的桌面工作台（`apps/desktop`），与 CLI 100% 复用 `@skillhub/core` 数据模型、策略与事务引擎，支持脱离 PowerShell 进行日常管理：
 
-跨平台测试工作流已配置，实际本地验收见 [验证记录](docs/verification.md)。
+```sh
+pnpm desktop:dev      # 构建并启动桌面应用
+pnpm desktop:test     # 运行桌面端服务层、安全 Markdown 与视图模型单测
+pnpm desktop:smoke    # 启动真实 Electron 完成 5 大视图端到端冒烟
+pnpm desktop:pack     # 打包 Windows 独立便携版 apps/desktop/release/SkillHub-win32-x64/SkillHub.exe
+```
+
+桌面端首版包含 **技能库与详情（Library & Detail）**、**项目与安装恢复（Projects）**、**变更审阅与离线回滚（Review）**、**安全审计与 JSON/SARIF 导出（Audit）**、**偏好与 Cisco 扫描器配置（Settings）**，支持浅/深/跟随系统主题与中英双语。桌面工作区列表和偏好保存在 `<SKILLHUB_HOME>/desktop.json`，绝不污染项目仓库。
+
+在线目录发现（Discover）、macOS/Linux 桌面打包验收与更多 Agent 原生运行兼容性将在后续版本推进。跨平台测试工作流已配置，实际本地验收见 [验证记录](docs/verification.md)。
 
 开源许可证为 MIT，第三方依赖见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

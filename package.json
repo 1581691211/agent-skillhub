@@ -1,6 +1,6 @@
 {
   "name": "skillhub-workspace",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.25.0",
@@ -9,7 +9,12 @@
     "build": "tsc -b && esbuild packages/cli/src/index.ts --bundle --platform=node --format=esm --target=node22 --outfile=packages/cli/dist/skillhub.js --external:skills --external:yaml --external:zod --external:commander --external:proper-lockfile --external:diff",
     "typecheck": "tsc -b --pretty false",
     "test": "pnpm run build && vitest run",
-    "cli": "node packages/cli/dist/skillhub.js"
+    "cli": "node packages/cli/dist/skillhub.js",
+    "desktop:build": "pnpm --filter @skillhub/desktop build",
+    "desktop:dev": "pnpm --filter @skillhub/desktop dev",
+    "desktop:test": "pnpm --filter @skillhub/desktop test",
+    "desktop:smoke": "pnpm desktop:build && node apps/desktop/scripts/smoke.mjs",
+    "desktop:pack": "pnpm desktop:build && node apps/desktop/scripts/pack-win.mjs"
   },
   "devDependencies": {
     "@types/node": "22.15.30",

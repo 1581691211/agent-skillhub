@@ -10,7 +10,7 @@ export interface FileChange {
   patchOmitted?: 'binary' | 'size' | 'budget' | 'timeout';
 }
 
-function text(buffer: Buffer): string | null {
+export function decodeText(buffer: Buffer): string | null {
   if (buffer.includes(0)) return null;
   try { return new TextDecoder('utf-8', { fatal: true }).decode(buffer); }
   catch { return null; }
@@ -32,8 +32,8 @@ export function compareTrees(before: SkillTree, after: SkillTree, includePatch: 
       if (Math.max(change.oldBytes, change.newBytes) > 256 * 1024) change.patchOmitted = 'size';
       else if (patchFiles >= 200 || patchBytes >= 2 * 1024 * 1024 || Date.now() >= deadline) change.patchOmitted = 'budget';
       else {
-        const oldText = text(a ?? Buffer.alloc(0));
-        const newText = text(b ?? Buffer.alloc(0));
+        const oldText = decodeText(a ?? Buffer.alloc(0));
+        const newText = decodeText(b ?? Buffer.alloc(0));
         if (oldText === null || newText === null) change.patchOmitted = 'binary';
         else {
           const patch = createTwoFilesPatch(a ? `a/${path}` : '/dev/null', b ? `b/${path}` : '/dev/null', oldText, newText, undefined, undefined, { context: 3, timeout: 100, maxEditLength: 10_000 });

@@ -1,4 +1,4 @@
-# SkillHub (v0.2.0 Alpha)
+# SkillHub (v0.3.0 Desktop Beta)
 
 Local-first, reproducible management for AI Agent Skills. Manage a project's Skills as locked dependencies, inspect their deployed content, and restore exact versions from another machine.
 
@@ -6,7 +6,7 @@ Local-first, reproducible management for AI Agent Skills. Manage a project's Ski
 
 ## Status
 
-This is a locally tested CLI alpha. Codex, Claude Code and Gemini CLI are the managed targets. The source and Agent registry provider is the published [`skills@1.11.0`](https://github.com/vercel-labs/skills) SDK. The SDK stages content in a temporary project; SkillHub manages the real deployments, immutable cache, local ownership, version history, review decisions, and transaction recovery.
+This is a locally tested CLI + Windows Desktop Beta. Codex, Claude Code and Gemini CLI are the managed targets. The source and Agent registry provider is the published [`skills@1.11.0`](https://github.com/vercel-labs/skills) SDK. Both the CLI and Electron Desktop GUI share `@skillhub/core` for real deployments, immutable cache, local ownership, version history, review decisions, security audits, and transaction recovery.
 
 ## Quick start
 
@@ -39,7 +39,20 @@ Public GitHub sources accept `github:owner/repo`, `https://github.com/owner/repo
 pnpm cli add github:vercel-labs/skills --skill find-skills --ref 97dc068369c333513f644050f39315cb745d73d4 --agent codex --dry-run
 ```
 
-The CLI can be packed locally with `pnpm --filter @skillhub/cli pack`. The resulting tarball installs a standalone `skillhub` executable via `npm install -g <tarball>`. It can be run from PowerShell, CMD, Bash or an IDE terminal. npm publication and public package naming are pending. A desktop GUI is the next planned user interface.
+The CLI can be packed locally with `pnpm --filter @skillhub/cli pack`. The resulting tarball installs a standalone `skillhub` executable via `npm install -g <tarball>`. It can be run from PowerShell, CMD, Bash or an IDE terminal. npm publication and public package naming are pending.
+
+### Desktop GUI (Windows Beta)
+
+Run or package the Electron desktop workbench without needing PowerShell for day-to-day Skill operations:
+
+```sh
+pnpm desktop:dev      # Build and launch Electron desktop app
+pnpm desktop:test     # Run desktop service, preferences, SafeMarkdown and view-model tests
+pnpm desktop:smoke    # Run real Electron E2E smoke across all 5 views
+pnpm desktop:pack     # Produce standalone portable apps/desktop/release/SkillHub-win32-x64/SkillHub.exe
+```
+
+The desktop app provides **Library & Detail**, **Projects**, **Review**, **Audit**, and **Settings** with Light/Dark/System themes and Chinese/English UI. Desktop preferences and saved project paths are stored in `<SKILLHUB_HOME>/desktop.json` without modifying project Git repositories.
 
 ## Commands
 
@@ -138,9 +151,10 @@ Actual file writes use explicit ownership checks, a workspace operation lock, sa
 ## Development
 
 ```text
-packages/scanner/       Deterministic local risk rules
-packages/core/          SDK provider, metadata, cache, inventory and transactions
+packages/scanner/       Deterministic local risk rules and optional Cisco adapter
+packages/core/          SDK provider, metadata, cache, inventory, read-only GUI helpers and transactions
 packages/cli/           Commander CLI and bundled distribution
+apps/desktop/           Electron + React + Vite desktop GUI, restricted IPC and Windows packager
 tests/                  End-to-end CLI fixture tests
 examples/               Example Skill
 ```

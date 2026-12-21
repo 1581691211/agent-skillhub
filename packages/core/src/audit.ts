@@ -114,7 +114,7 @@ export function auditSarif(report: AuditReport) {
   }));
   return {
     $schema: 'https://json.schemastore.org/sarif-2.1.0.json', version: '2.1.0',
-    runs: [{ tool: { driver: { name: 'SkillHub', version: '0.2.0', rules: [...rules.values()] } }, results,
+    runs: [{ tool: { driver: { name: 'SkillHub', version: '0.3.0', rules: [...rules.values()] } }, results,
       invocations: [{ executionSuccessful: report.complete, toolExecutionNotifications: [...report.issues, ...report.subjects.flatMap((subject) => [subject.issue, ...(subject.audit?.engines.flatMap((engine) => engine.issues) ?? [])].filter((issue): issue is string => !!issue))].map((issue) => ({ level: 'error', message: { text: issue } })) }],
       properties: { coverageComplete: report.complete, integrityFailed: report.integrityFailed, policyFailed: report.policyFailed, scanned: report.scanned } }],
   };

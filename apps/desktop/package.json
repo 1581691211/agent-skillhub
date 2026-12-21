@@ -1,0 +1,28 @@
+{
+  "name": "@skillhub/desktop",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/main/index.js",
+  "scripts": {
+    "build": "tsc -b && vite build",
+    "dev": "pnpm run build && electron .",
+    "test": "tsc -b ../../packages/core && vitest run --config vitest.config.ts"
+  },
+  "dependencies": {
+    "@skillhub/core": "workspace:*",
+    "@skillhub/scanner": "workspace:*",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.30",
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.2",
+    "electron": "45.8.2",
+    "typescript": "5.9.3",
+    "vite": "7.3.8",
+    "vitest": "5.1.2"
+  }
+}

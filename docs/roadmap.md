@@ -22,9 +22,10 @@
 
 ## v0.3 — Desktop beta
 
-- Library, Projects and Review views backed by the same Core
-- Support for discovery providers and richer management workflows
-- Local UI for version diff, recovery and policy findings
+- [x] Library & Detail, Projects, Review, Audit and Settings views backed by `@skillhub/core`
+- [x] Sandboxed Electron IPC, safe Markdown preview, bounded diff/risk delta review and approval-token gate
+- [x] Windows portable executable packaging (`SkillHub.exe`) and real Electron E2E smoke verification
+- [ ] Discovery providers (external catalog search) and macOS/Linux desktop packaging verification
 
 ## v1.0 — Stable release
 

@@ -1,11 +1,12 @@
 import { isDeepStrictEqual } from 'node:util';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { scanFiles, exceedsThreshold, SCANNER_VERSION, type Severity } from '@skillhub/scanner';
 import { auditTree, type ScanOptions } from './audit.js';
 import { type Context } from './context.js';
 import { planDeployment } from './deployment.js';
+import { decodeText } from './diff.js';
 import { conflict, SkillHubError } from './errors.js';
-import { validateName, type SkillTree } from './files.js';
+import { assertSafeDirectory, readTree, validateName, type SkillTree } from './files.js';
 import { scanScope } from './inventory.js';
 import { readProject, serializeProject } from './metadata.js';
 import { emptyLock, emptyManifest, emptyState, physicalAgents, type AgentId } from './model.js';
@@ -162,6 +163,67 @@ export async function inspect(context: Context, name: string) {
   const tree = locked && await readObject(context, locked.digest);
   if (!locked && !locations.length) throw new SkillHubError(`Skill was not found: ${name}`);
   return { name, locked, locations, scannerVersion: SCANNER_VERSION, cached: tree ? { metadata: parseSkill(tree, name), files: tree.files.map((file) => file.path), findings: scanFiles(tree.files) } : null };
+}
+
+export async function projectSummary(context: Context) {
+  const project = await readProject(context);
+  const inventory = await scanScope(context, false);
+  return {
+    scope: context.scope, root: context.root, dataHome: context.dataHome,
+    initialized: project.initialized, pendingRecovery: inventory.pendingRecovery,
+    manifest: project.manifest, lock: project.lock, deployments: project.state.deployments,
+    historyCount: project.state.history.length, warnings: inventory.warnings,
+  };
+}
+
+export interface ReadSkillFileOptions { agent?: AgentId; legacy?: boolean; maxBytes?: number }
+
+export async function readSkillFile(context: Context, name: string, filePath: string, options: ReadSkillFileOptions = {}) {
+  validateName(name);
+  if (!filePath || posix.isAbsolute(filePath) || filePath.includes('\\') || filePath.includes('\0') ||
+      /(?:^|\/)[a-z]:/i.test(filePath) || filePath.split('/').includes('..')) {
+    throw new SkillHubError(`Invalid Skill file path: ${filePath}`);
+  }
+  const normalized = posix.normalize(filePath);
+  if (normalized === '.' || normalized === './') throw new SkillHubError(`Invalid Skill file path: ${filePath}`);
+
+  let tree: SkillTree | undefined;
+  let source: 'cache' | 'disk' = 'disk';
+  if (!options.agent) {
+    const project = await readProject(context);
+    const locked = project.lock.skills.find((skill) => skill.name === name);
+    if (locked) tree = await readObject(context, locked.digest);
+    if (tree) source = 'cache';
+  }
+  if (!tree) {
+    const inventory = await scanScope(context, false);
+    for (const item of inventory.items) {
+      if (item.name !== name || (options.agent && (item.agent !== options.agent || item.legacy !== Boolean(options.legacy)))) continue;
+      try {
+        await assertSafeDirectory(context.root, item.path);
+        tree = await readTree(item.path);
+      } catch (error) {
+        if (options.agent) throw error;
+        continue;
+      }
+      break;
+    }
+  }
+  if (!tree) throw new SkillHubError(`No readable Skill location found: ${name}`);
+  const file = tree.files.find((entry) => entry.path === normalized);
+  if (!file) throw new SkillHubError(`Skill file was not found: ${normalized}`);
+
+  const defaultMaxBytes = 256 * 1024;
+  const requested = options.maxBytes ?? defaultMaxBytes;
+  const limit = Number.isNaN(requested) ? defaultMaxBytes : requested;
+  const maxBytes = Math.trunc(Math.min(1024 * 1024, Math.max(1024, limit)));
+  const text = decodeText(file.content);
+  const binary = text === null;
+  const truncated = file.content.length > maxBytes;
+  const content = binary ? null : truncated
+    ? new TextDecoder('utf-8').decode(file.content.subarray(0, maxBytes), { stream: true })
+    : text;
+  return { name, path: file.path, size: file.content.length, binary, truncated, content, digest: tree.digest, source };
 }
 
 export async function recover(context: Context) {
