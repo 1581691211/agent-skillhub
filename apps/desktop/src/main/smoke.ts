@@ -109,6 +109,11 @@ export async function runDesktopSmoke(window: BrowserWindow, rendererFile: strin
       `document.querySelector('.discover-topbar h1')?.textContent === 'Discover' &&
        document.querySelectorAll('.discover-categories .category-pill').length === 7 &&
        Boolean(document.querySelector('.discover-hero-search input'))`);
+    if (shotDir) {
+      await delay(2500);
+      const discoverShot = await window.webContents.capturePage();
+      await writeFile(join(shotDir, 'desktop-discover.png'), discoverShot.toPNG());
+    }
 
     await navigate('Projects');
     await waitFor('Projects shows initialized workspace and locked skill',

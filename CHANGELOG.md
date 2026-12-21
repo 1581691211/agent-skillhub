@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 — Discover Marketplace, Batch Adopt, Multi-Select Review, Portable Bundles & Cursor
+
+- **Discover Marketplace & TOCTOU-Safe Candidate Pipeline** (`discover browse|search|inspect|install` & Desktop **Discover** tab): Browse curated `skills.sh` categories (Featured, Frontend & Design, Code Review, Testing & QA, Security, Browser & Auto, Backend & Cloud) with progressive official `SKILL.md` descriptions, search catalog / GitHub repos / local folders, enumerate multi-Skill repos, inspect exact commit, SHA-256 tree digest, static risk evidence & SafeMarkdown files, and commit the exact verified cached snapshot via token-bound WAL transaction.
+- **Batch Adopt Existing Skills Wizard** (`adopt --batch` & Desktop **Batch Adopt Wizard**): Read-only grouping of untracked Skills by name and content digest, automatic coalescing of identical multi-Agent copies, side-by-side diff summaries for same-name / different-digest conflicts, strict no-delete / no-move guarantee, disk-tamper detection, and single-transaction WAL adoption.
+- **Review Center Multi-Select Updates & Risk Evidence** (`update --select` + `--stage` & Desktop **Review** multi-select queue): Update any chosen subset of locked Skills atomically with staged `pinnedDigests` (preventing upstream TOCTOU drift between preview and apply), one-click "Select available updates" / "Select zero-new-risk", and structured static risk evidence cards (script changes, hook/config changes, network/secret/shell signals, engine coverage).
+- **Portable Offline Bundles (`.skillhub.zip`)** (`bundle export|inspect|import` & Desktop **Projects** export/import): Zero-dependency deterministic ZIP codec hardening against zip-slip, Unix symlinks, encrypted entries, case collisions, CRC-32 tampering, and zip bombs; strips host paths on export, re-scans locally under active workspace Policy without allowing silent policy weakening, preserves `enabled: false` quarantine state, and passes `verify --frozen` offline on a fresh `SKILLHUB_HOME` while staying 100% compatible with `schemaVersion: 1`.
+- **Cursor Adapter**: Added `cursor` as a managed Agent target (shared `.agents/skills` + read-only `.cursor/skills` legacy discovery in project scope; dedicated `~/.cursor/skills` in user scope).
+
 ## 0.3.2 — Reliability, Policy Hardening & Automated Releases
 
 - Unified Policy-as-Code mutation gating (`evaluateMutationPolicy`) across all deploying/mutating Core entry points (`add`, `restore`, `update`, `rollback`, `adopt`, `sync`, `enable`, `preset apply`, `import-lock`, `resolve`), while keeping explicit `disable` and `remove` unblocked.

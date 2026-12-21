@@ -1,8 +1,8 @@
-# Agent SkillHub (v0.3.2 Beta)
+# Agent SkillHub (v0.4.0)
 
-**面向 Codex、Claude Code、Gemini CLI 与 Antigravity 的跨 Agent Skills 工作台：审查变更、锁定版本、策略守卫与一键回滚。**
+**面向 Codex、Claude Code、Gemini CLI、Antigravity 与 Cursor 的跨 Agent Skills 工作台：在线发现市场、存量批量接管、多选安全审阅与离线迁移。**
 
-[English](README.md) · [下载 Windows 桌面 Beta](https://github.com/1581691211/agent-skillhub/releases/latest) · [架构说明](docs/architecture.md) · [开发路线](docs/roadmap.md) · [验证记录](docs/verification.md)
+[English](README.md) · [下载 Windows 桌面版与 CLI](https://github.com/1581691211/agent-skillhub/releases/latest) · [架构说明](docs/architecture.md) · [开发路线](docs/roadmap.md) · [验证记录](docs/verification.md)
 
 ## 下载桌面版（Windows x64，免终端）
 
@@ -14,31 +14,32 @@
 
 ## 真实界面截图
 
-| 技能库与安全 Markdown 详情检查器 | 更新审阅、审核令牌与有界 Diff |
-| :---: | :---: |
-| ![Agent SkillHub 桌面技能库](docs/assets/desktop-library.png) | ![Agent SkillHub 更新审阅与差异](docs/assets/desktop-review.png) |
+| Discover 技能市场（分类逛榜 + 审阅安装） | 技能库与安全 Markdown 详情检查器 | 多选更新审阅、审核令牌与有界 Diff |
+| :---: | :---: | :---: |
+| ![Agent SkillHub Discover 技能市场](docs/assets/desktop-discover.png) | ![Agent SkillHub 桌面技能库](docs/assets/desktop-library.png) | ![Agent SkillHub 更新审阅与差异](docs/assets/desktop-review.png) |
 
-## 三大核心价值
+## 四大核心能力
 
-- **项目版本可复现**：通过 `skillhub.json` / `skillhub.lock.json` 固定 Git commit 与原始字节 SHA-256 树摘要，在 CI 中使用 `skillhub verify --frozen` 强校验环境一致性。
-- **安全更新与统一策略审查**：在任意写入前统一执行仓库级 Policy-as-Code（来源/仓库白名单、最高风险等级、完整扫描覆盖），同屏预览文件 Diff、风险热点与内置/Cisco 2.3.3 审计结果。
-- **跨 Agent 同步与 WAL 安全恢复**：原地纳管已有存量 Skills、单锁条目跨 Agent 事务分发、无损禁用/启用与可锁定预设、漂移冲突三路解决（保留/覆盖/备份恢复），全程预写日志保护。
+- **Discover 在线技能市场（防调包安装）**：一打开即可浏览 `skills.sh` 7 大精选分类榜单并自动展示官方 `SKILL.md` 简介，支持关键词搜索与 GitHub/本地直达；安装前预览精确 commit、SHA-256 树摘要与风险证据，凭审批令牌直接落盘已检快照。
+- **存量批量接管向导（Batch Adopt）**：一键扫描本机多 Agent 目录，自动合并同内容目录、高亮同名异容冲突与差异，**绝不自动移动或删除现有文件**，单次 WAL 事务整批收编。
+- **多选批量更新与可解释风险证据**：在 Review 中心勾选部分有更新的技能（支持“仅选无新增风险”），以固定快照一次原子更新，同屏呈现脚本/Hook/联网/凭据/命令风险证据与内置/Cisco 2.3.3 审计覆盖。
+- **可移植离线包（`.skillhub.zip`）与策略守卫**：零第三方依赖安全 ZIP 编解码（防路径穿越/符号链接/压缩炸弹），导出自动脱敏本机路径，换机断网本地重扫导入并直接通过 `verify --frozen`。
 
 ## 兼容性与平台状态
 
 | 形态 / 目标 | 当前状态 |
 | --- | --- |
 | **CLI (`skillhub`)** | Windows / macOS / Linux × Node.js 22 & 24 三平台 CI 全绿；Release 附独立 `.tgz` 安装包 |
-| **桌面 GUI（Windows x64）** | 已发布便携版 `SkillHub.exe` Beta，含真实 Electron 端到端冒烟验证 |
+| **桌面 GUI（Windows x64）** | 已发布便携版 `SkillHub.exe`，含真实 Electron 端到端冒烟验证 |
 | **桌面 GUI（macOS / Linux）** | CI 已覆盖构建与服务测试，原生桌面安装包后续推出 |
-| **托管 Agent** | Codex、Claude Code、Gemini CLI、Antigravity（基于 `skills@1.11.0` SDK） |
+| **托管 Agent** | Codex、Claude Code、Gemini CLI、Antigravity、Cursor（基于 `skills@1.11.0` SDK） |
 
 ## CLI 与源码快速开始
 
 直接安装 Release 中的独立 CLI 安装包：
 
 ```sh
-npm install -g ./skillhub-cli-0.3.2.tgz
+npm install -g ./skillhub-cli-0.4.0.tgz
 skillhub --version
 ```
 
@@ -90,11 +91,11 @@ pnpm cli remove code-review
 | `recover` | 恢复中断的写入事务 |
 | `versions [name]` | 查看当前与历史版本 |
 | `diff <name>` | 预览更新或历史版本的文件与风险变化 |
-| `update <name>` | 更新到来源新版本，可加 `--all` 批量更新 |
+| `update [name]` | 更新到来源新版本，支持 `--select a,b` 多选、`--all` 全量与 `--stage` 固定快照 |
 | `rollback <name>` | 恢复前一版本或 `--to` 指定版本 |
 | `audit [name]` | 本地安全审计，可选择 Cisco 与 SARIF |
 | `import-lock [file]` | 迁移已固定 commit、已验证摘要的 Vercel v2 项目锁 |
-| `adopt <name>` | 原地纳管未跟踪存量 Skill 并写入锁与缓存，可同步到多 Agent |
+| `adopt [name]` | 原地纳管单个或批量（`--batch`）未跟踪存量 Skill 并写入锁与缓存 |
 | `sync <name>` | 单锁条目跨 Agent 事务式同步/增删目标目录 |
 | `resolve <name>` | 查看漂移差异与风险变化，或通过 WAL 事务保留/覆盖/备份恢复 |
 | `disable` / `enable <name>` | 无损隔离禁用或离线重新启用已锁定 Skill |
@@ -102,6 +103,8 @@ pnpm cli remove code-review
 | `policy show\|set` | 配置仓库策略即代码（来源/仓库白名单、最高风险等级、强制审核与完整审计） |
 | `verify --frozen` | 严格 CI 冻结校验（拦截漂移、未纳管目录、策略违规与覆盖不足） |
 | `check-updates` | 只读监测全部锁定 Skill 的上游/本地更新与新增脚本/风险热点 |
+| `discover browse\|search\|inspect\|install` | 逛 `skills.sh` 技能市场、检视精确提交与风险证据并防调包安装 |
+| `bundle export\|inspect\|import` | 导出、预检并跨机断网导入 `.skillhub.zip` 可移植离线包 |
 
 `init`、`add`、`restore` 和 `remove` 可加 `--dry-run` 预览。对于内容完全一致的既有目录，可在 `add` 或 `restore` 时显式使用 `--adopt` 接管。重复 `add` 已锁定的相同来源会保持原版本。`add`、`restore` 和 `verify` 支持 `--fail-on high` 风险阻断阈值。
 
@@ -135,8 +138,8 @@ pnpm desktop:smoke    # 启动真实 Electron 完成 5 大视图端到端冒烟
 pnpm desktop:pack     # 打包 Windows 独立便携版 apps/desktop/release/SkillHub-win32-x64/SkillHub.exe
 ```
 
-桌面端首版包含 **技能库与详情（Library & Detail）**、**项目与安装恢复（Projects）**、**变更审阅与离线回滚（Review）**、**安全审计与 JSON/SARIF 导出（Audit）**、**偏好与 Cisco 扫描器配置（Settings）**，支持浅/深/跟随系统主题与中英双语。桌面工作区列表和偏好保存在 `<SKILLHUB_HOME>/desktop.json`，绝不污染项目仓库。
+桌面端包含 **技能库与详情（Library & Detail）**、**发现市场（Discover）**、**项目与离线包迁移（Projects）**、**多选变更审阅与离线回滚（Review）**、**安全审计与 JSON/SARIF 导出（Audit）**、**偏好与 Cisco 扫描器配置（Settings）**，支持浅/深/跟随系统主题与中英双语。桌面工作区列表和偏好保存在 `<SKILLHUB_HOME>/desktop.json`，绝不污染项目仓库。
 
-在线目录发现（Discover）、macOS/Linux 桌面打包验收与更多 Agent 原生运行兼容性将在后续版本推进。跨平台测试工作流已配置，实际本地验收见 [验证记录](docs/verification.md)。
+macOS/Linux 原生桌面打包与 Git 多设备增量同步将在后续版本推进。跨平台测试工作流已配置，实际本地验收见 [验证记录](docs/verification.md)。
 
 开源许可证为 MIT，第三方依赖见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

@@ -1,37 +1,37 @@
-# Agent SkillHub (v0.3.2 Beta)
+# Agent SkillHub (v0.4.0)
 
-**Review, lock, and roll back AI agent skills across Codex, Claude Code, Gemini CLI, and Antigravity.**
+**Discover, batch-adopt, review, lock, and offline-migrate AI agent skills across Codex, Claude Code, Gemini CLI, Antigravity, and Cursor.**
 
-[简体中文](README.zh-CN.md) · [Latest Release (Windows Beta)](https://github.com/1581691211/agent-skillhub/releases/latest) · [Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md) · [Verification](docs/verification.md)
+[简体中文](README.zh-CN.md) · [Latest Release (Windows x64 + CLI)](https://github.com/1581691211/agent-skillhub/releases/latest) · [Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md) · [Verification](docs/verification.md)
 
-## Download Desktop Beta (Windows x64)
+## Download Desktop App (Windows x64)
 
 No PowerShell or Node.js setup required for daily Skill management:
 
 1. Download **`SkillHub-*-win32-x64.zip`** (and optional `SHA256SUMS.txt`) from [GitHub Releases](https://github.com/1581691211/agent-skillhub/releases/latest).
 2. Extract the archive to any folder.
-3. Double-click **`SkillHub.exe`** to open the desktop workbench (supports Chinese/English and Light/Dark/System themes).
+3. Double-click **`SkillHub.exe`** to open the desktop workbench (Chinese/English, Light/Dark/System themes).
 
 ## Screenshots
 
-| Library & Safe Markdown Inspector | Update Review, Approval Token & Unified Diff |
-| :---: | :---: |
-| ![Agent SkillHub Desktop Library & Detail](docs/assets/desktop-library.png) | ![Agent SkillHub Desktop Review & Diff](docs/assets/desktop-review.png) |
+| Discover Marketplace (`skills.sh` + Safe Review) | Library & Safe Markdown Inspector | Update Review, Approval Token & Unified Diff |
+| :---: | :---: | :---: |
+| ![Agent SkillHub Discover Marketplace](docs/assets/desktop-discover.png) | ![Agent SkillHub Desktop Library & Detail](docs/assets/desktop-library.png) | ![Agent SkillHub Desktop Review & Diff](docs/assets/desktop-review.png) |
 
 ## Why Agent SkillHub
 
-- **Reproducible project locks**: Pin GitHub commits and raw-byte SHA-256 tree digests in `skillhub.json` / `skillhub.lock.json`, cache immutable snapshots locally, and enforce exact workspace state in CI with `skillhub verify --frozen`.
-- **Safe update & risk review**: Preview bounded file diffs, new script/hook/network risk highlights, and builtin + optional Cisco Skill Scanner 2.3.3 findings before approving exact content tokens.
-- **Cross-Agent sync & WAL recovery**: Adopt existing untracked Skills in-place, sync one lock entry across Agents, quarantine with non-destructive `disable`/`enable` and presets, resolve local drift safely (`keep-local` / `restore-locked` / `fork-backup`), and recover interrupted writes via write-ahead journals.
+- **Marketplace discovery with TOCTOU-safe installs**: Browse curated `skills.sh` categories with official descriptions, inspect exact commits, SHA-256 tree digests, scripts/hooks/risks, and deploy the exact verified cached snapshot via WAL transaction.
+- **Zero-risk onboarding & multi-select review**: Batch-adopt existing untracked Skills in-place (never moving or deleting user files, surfacing same-name/different-digest conflicts explicitly), and multi-select updates with frozen snapshots and structured risk evidence.
+- **Portable offline migration & CI reproducibility**: Export and offline-import `.skillhub.zip` bundles (hardened against zip-slip, symlinks, zip bombs and policy weakening), pin versions in `skillhub.json` / `skillhub.lock.json`, and enforce exact state in CI with `skillhub verify --frozen`.
 
 ## Platform & Agent Matrix
 
 | Surface / Target | Current Status |
 | --- | --- |
 | **CLI (`skillhub`)** | Verified on Windows, macOS and Linux CI (Node.js 22 & 24); installable `.tgz` attached on Releases |
-| **Desktop GUI (Windows x64)** | Published portable `SkillHub.exe` Beta with live Electron E2E smoke checks |
+| **Desktop GUI (Windows x64)** | Published portable `SkillHub.exe` with live Electron E2E smoke checks |
 | **Desktop GUI (macOS / Linux)** | Build & service tests verified in CI; native desktop packaging planned |
-| **Managed Agents** | Codex, Claude Code, Gemini CLI, Antigravity (backed by [`skills@1.11.0`](https://github.com/vercel-labs/skills) SDK) |
+| **Managed Agents** | Codex, Claude Code, Gemini CLI, Antigravity, Cursor (backed by [`skills@1.11.0`](https://github.com/vercel-labs/skills) SDK) |
 
 ## CLI & Developer Quick Start
 
@@ -40,7 +40,7 @@ Requirements for CLI / source builds: Node.js 22.20+, pnpm 11.25, and Git for re
 Install the standalone CLI tarball from [Releases](https://github.com/1581691211/agent-skillhub/releases/latest):
 
 ```sh
-npm install -g ./skillhub-cli-0.3.2.tgz
+npm install -g ./skillhub-cli-0.4.0.tgz
 skillhub --version
 ```
 
@@ -103,12 +103,12 @@ The desktop app provides **Library & Detail**, **Projects**, **Review**, **Audit
 | `remove <name>` | Remove an owned Skill and update the manifest and lock |
 | `recover` | Recover an interrupted operation; writes also attempt recovery automatically |
 | `versions [name]` | Show locked content versions and local history; `history` is an alias |
-| `update [name]` | Fetch and audit updated content, use `--all` for a whole project |
+| `update [name]` | Fetch and audit updated content; supports `--select a,b`, `--all`, and `--stage` frozen snapshots |
 | `diff <name>` | Preview file and risk differences; add `--patch` to see bounded text patches |
 | `rollback <name>` | Apply an earlier recorded version; `--to` accepts an ID, full digest or commit |
 | `audit [name]` | Scan deployed Skills with builtin, Cisco or both engines; JSON and SARIF output |
 | `import-lock [file]` | Migrate a verified Vercel v2 GitHub project lockfile |
-| `adopt <name>` | Register an existing untracked Skill in-place into lockfile/cache and optionally sync to other Agents |
+| `adopt [name]` | Register one or a batch (`--batch`) of existing untracked Skills in-place into lockfile/cache |
 | `sync <name>` | Transactionally update target Agents for a locked Skill |
 | `resolve <name>` | Inspect drift diff/risk or resolve via WAL (`keep-local`, `restore-locked`, `fork-backup`) |
 | `disable` / `enable <name>` | Non-destructively quarantine or re-enable a locked Skill without deleting lock/history |
@@ -116,6 +116,8 @@ The desktop app provides **Library & Detail**, **Projects**, **Review**, **Audit
 | `policy show\|set` | Configure repository Policy-as-Code (`maxSeverity`, `allowedSources`, `allowedRepos`, `requireReview`, `requireCompleteAudit`) |
 | `verify --frozen` | Strict CI gate failing on drift, untracked Skills, policy violations or incomplete audit |
 | `check-updates` | Read-only check across all locked Skills for upstream/local changes and risk highlights |
+| `discover browse\|search\|inspect\|install` | Browse/search `skills.sh`, inspect exact commit/digest/risk evidence, and install reviewed snapshots |
+| `bundle export\|inspect\|import` | Export, verify, and offline-import portable `.skillhub.zip` bundles across machines |
 
 Global options are `--cwd`, `--scope project|user|all`, and `--json`. `scan` and `agents` default to both scopes; other commands default to the project. `--scope all` works with `scan`, `agents` and `list`. Mutating deployment commands support `--dry-run`, and install/restore/update/rollback/import support `--adopt` for identical pre-existing content. The security scanner reports rule, severity, applicable file and line. `add`, `restore`, `update`, `rollback`, `import-lock`, `audit` and `verify` accept an explicit `--fail-on high` threshold.
 
@@ -129,8 +131,9 @@ Exit codes: `0` success, `1` invalid input, operational error or incomplete requ
 | Claude Code | `.claude/skills` | `~/.claude/skills` |
 | Gemini CLI | `.agents/skills` (shared) | `~/.agents/skills` (shared) |
 | Antigravity | `.agents/skills` (shared) | `~/.gemini/config/skills` |
+| Cursor | `.agents/skills` (shared) | `~/.cursor/skills` |
 
-Codex, Gemini CLI and Antigravity share `.agents/skills` in project scope, so one deployment plan step covers all requested shared Agents. In user scope, Antigravity uses its dedicated `~/.gemini/config/skills` directory while Codex and Gemini share `~/.agents/skills`. Other registered Agents may discover the shared directory, and the plan reports potential visibility. Alternate `.codex/skills` and `.gemini/skills` paths are included in read-only inventory. Custom roots, nested-scope management and plugin/system discovery are future work.
+Codex, Gemini CLI, Antigravity and Cursor share `.agents/skills` in project scope, so one deployment plan step covers all requested shared Agents. In user scope, Antigravity uses `~/.gemini/config/skills` and Cursor uses `~/.cursor/skills`, while Codex and Gemini share `~/.agents/skills`. Alternate `.codex/skills`, `.gemini/skills` and project `.cursor/skills` paths are included in read-only inventory. Custom roots, nested-scope management and plugin/system discovery are future work.
 
 ## Reproducibility and ownership
 

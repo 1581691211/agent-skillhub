@@ -1,19 +1,24 @@
-# Agent SkillHub CLI 0.3.2
+# Agent SkillHub CLI 0.4.0
 
-Manage fixed-version AI Agent Skills with a local project manifest, lockfile, and recoverable deployments. Requires Node.js 22.20+ and Git for remote sources.
+Manage fixed-version AI Agent Skills across Codex, Claude Code, Gemini CLI, Antigravity, and Cursor with a local project manifest, lockfile, portable offline bundles, and recoverable deployments. Requires Node.js 22.20+ and Git for remote sources.
 
 ```sh
 skillhub --help
-skillhub init --agent codex,claude-code
+skillhub discover browse featured
+skillhub discover inspect github:vercel-labs/skills --skill find-skills --stage
+skillhub adopt --batch --dry-run
+skillhub init --agent codex,claude-code,cursor
 skillhub add ./my-skill --dry-run
 skillhub add ./my-skill
 skillhub list
-skillhub verify --fail-on high
+skillhub verify --frozen --fail-on high
 skillhub restore --frozen --offline
 skillhub versions
-skillhub update my-skill --dry-run --patch --fail-on high
-skillhub update my-skill --approve <approval-token> --fail-on high
+skillhub update --select my-skill --dry-run --stage --patch --fail-on high
+skillhub update --select my-skill --approve <approval-token> --fail-on high
 skillhub rollback my-skill --offline
+skillhub bundle export ./team.skillhub.zip
+skillhub bundle import ./team.skillhub.zip --dry-run
 skillhub audit --fail-on high --format sarif
 ```
 
