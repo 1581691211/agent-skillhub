@@ -4,5 +4,6 @@ dist/
 coverage/
 *.tgz
 .skillhub/
+.scanner-venv/
 .DS_Store
 Thumbs.db

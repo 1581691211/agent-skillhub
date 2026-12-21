@@ -11,7 +11,11 @@ flowchart TD
   Tree --> Scanner[Static heuristic scanner]
   Tree --> Store[Content-addressed cache]
   Core --> Plan[Deployment plan and ownership]
-  Core --> Metadata[Manifest, lock and local state]
+  Core --> Metadata[Manifest, lock, local state and history]
+  Core --> Version[Version update and rollback]
+  Version --> Scanner
+  Version --> Diff[Bounded patches and risk changes]
+  Scanner --> Cisco[Optional Cisco Scanner]
   Plan --> Tx[Write-ahead transaction]
   Store --> Tx
   Tx --> Targets[Agent directories]
@@ -24,7 +28,7 @@ The CLI maps input to core operations and stable JSON results. The core resolves
 
 - `skillhub.json` stores the default agents and the requested source and agents for each dependency.
 - `skillhub.lock.json` pins the same dependency set to an exact Git commit where applicable and an algorithm-tagged content digest.
-- `.skillhub/state.json` stores ownership records per Skill and physical Agent target. User-scope state lives under the data directory.
+- `.skillhub/state.json` stores ownership records per Skill and physical Agent target, version snapshots and optional review records. The added history defaults to an empty list for compatible v0.1 state. User-scope state lives under the data directory.
 - `.skillhub/transaction.json` stores before and after metadata, expected original/new digests and planned target changes before writing them.
 - Objects are kept in `<dataHome>/objects/sha256/<digest>` and verified before deployment and cache reuse.
 
@@ -34,8 +38,14 @@ The schema is versioned. Manifest and lockfile dependency sets must match. An id
 
 An operation takes a workspace filesystem lock, attempts pending recovery, reads metadata, resolves and verifies desired content and builds a complete deployment plan. After verifying the current targets, it writes the journal. Each target is staged under its Agent parent, with the previous target moved to a temporary backup before replacement. Metadata is replaced atomically per file. A committed marker is recorded before cleaning backups. The next mutating command or `recover` can roll back a prepared operation or clean a committed one. Recovery compares digests to protect external changes.
 
-Project root and user root are explicit. The alpha supports standard Codex and Claude Code paths with read-only legacy Codex inventory. The shared directory may be consumed by other agents. More complex path adapters will follow compatibility testing.
+Project root and user root are explicit. Codex and Gemini request the same physical directory; the planner coalesces those requests as one canonical deployment. Standard Claude Code paths are managed separately. Alternate `.codex/skills` and `.gemini/skills` paths are included in read-only inventory. More complex path adapters will follow compatibility testing.
+
+## Version and audit workflow
+
+`upgrade.ts` resolves updated candidate content or an earlier history record, verifies the previous tree, computes file and risk differences, audits both versions and builds one physical deployment plan. The exact review token fingerprints both versions, engine versions, findings and policy. Applied updates record the old and new version in state under the existing transaction. Rollback keeps the current Agent selection. A verified deployed tree can recover a missing cache object for an exact locked version.
+
+`audit.ts` validates actual installed content, deduplicates equivalent byte trees, runs selected scanner engines and produces a structured report with per-location findings and coverage. Cisco scans an isolated copy via its pinned CLI; the adapter validates the JSON schema, removes snippet content, and marks timeouts, failed analyzers or missing executables incomplete. SARIF output includes rule IDs, file locations and severity. Import validates Vercel v2 compatible hashes before creating our distinct exact-byte locks.
 
 ## Public dependencies
 
-`skills` supplies the remote resolver and temporary copy installer. `yaml` parses frontmatter, Zod validates data, Commander parses CLI arguments, and proper-lockfile protects workspace operations. The npm CLI bundle contains the internal Core and Scanner; those runtime npm dependencies are installed normally in the consuming environment.
+`skills` supplies the remote resolver and temporary copy installer. `yaml` parses frontmatter, Zod validates data, Commander parses CLI arguments, `diff` provides bounded text patches, and proper-lockfile protects workspace operations. The npm CLI bundle contains the internal Core and Scanner; those runtime npm dependencies are installed normally in the consuming environment. Cisco Scanner 2.3.3 is an independently installed optional local executable.

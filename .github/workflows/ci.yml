@@ -2,6 +2,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -45,5 +46,28 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node $cli verify --cwd $project --fail-on high
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node $cli versions code-review --cwd $project
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node $cli audit code-review --cwd $project --format sarif --output 'audit.sarif' --fail-on high
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node $cli remove code-review --cwd $project
           exit $LASTEXITCODE
+
+  integration:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install cisco-ai-skill-scanner==2.3.3
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: GitHub and Cisco integration tests
+        shell: bash
+        run: SKILLHUB_TEST_NETWORK=1 SKILLHUB_TEST_CISCO="$(command -v skill-scanner)" pnpm test

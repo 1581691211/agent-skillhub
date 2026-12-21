@@ -1,11 +1,11 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { scanFiles, type Finding } from '@skillhub/scanner';
+import { scanBuiltin, type Finding } from '@skillhub/scanner';
 import { agentLocations, type Context } from './context.js';
 import { errorMessage } from './errors.js';
 import { assertSafeDirectory, readTree, statOrNone } from './files.js';
 import { readProject } from './metadata.js';
-import { type AgentId, type Scope } from './model.js';
+import { physicalAgents, type AgentId, type Scope } from './model.js';
 import { parseSkill } from './skill.js';
 import { pendingTransaction } from './transaction.js';
 
@@ -21,6 +21,7 @@ export interface InventoryItem {
   expectedDigest?: string;
   description?: string;
   findings?: Finding[];
+  scanComplete?: boolean;
   files?: string[];
   issue?: string;
   sameNameConflict?: boolean;
@@ -52,7 +53,7 @@ export async function scanScope(context: Context, details = false): Promise<{ sc
       if (entry.name.startsWith('.') || (!entry.isDirectory() && !entry.isSymbolicLink())) continue;
       const path = join(location.path, entry.name);
       const prior = location.legacy ? undefined : project.state.deployments.find((deployment) => deployment.name === entry.name && deployment.agent === location.agent);
-      const locked = location.legacy ? undefined : project.lock.skills.find((skill) => skill.name === entry.name && skill.agents.includes(location.agent));
+      const locked = location.legacy ? undefined : project.lock.skills.find((skill) => skill.name === entry.name && physicalAgents(skill.agents).includes(location.agent));
       const base = { name: entry.name, scope: context.scope, agent: location.agent, path, legacy: location.legacy, visibleTo: location.visibleTo };
       if (entry.isSymbolicLink()) {
         items.push({ ...base, status: prior ? 'modified' : 'external-link', expectedDigest: locked?.digest, issue: 'Linked directory; content was not followed during inventory' });
@@ -63,13 +64,14 @@ export async function scanScope(context: Context, details = false): Promise<{ sc
         const tree = await readTree(path);
         const metadata = parseSkill(tree, entry.name);
         const status = !prior ? 'untracked' : prior.digest !== tree.digest ? 'modified' : !locked || locked.digest !== tree.digest ? 'stale' : 'tracked';
+        const report = details ? scanBuiltin(tree.files) : undefined;
         items.push({ ...base, status, digest: tree.digest, expectedDigest: locked?.digest, description: metadata.description,
-          ...(details && { findings: scanFiles(tree.files), files: tree.files.map((file) => file.path) }) });
+          ...(report && { findings: report.findings, scanComplete: report.complete, files: tree.files.map((file) => file.path) }) });
       } catch (error) { items.push({ ...base, status: 'invalid', expectedDigest: locked?.digest, issue: errorMessage(error) }); }
     }
   }
   for (const skill of project.lock.skills) {
-    for (const agent of skill.agents) {
+    for (const agent of physicalAgents(skill.agents)) {
       const path = join(context.targetRoot(agent), skill.name);
       if (!items.some((item) => !item.legacy && item.agent === agent && item.name === skill.name)) {
         items.push({ name: skill.name, agent, scope: context.scope, path, visibleTo: agentLocations(context).find((location) => location.agent === agent && !location.legacy)!.visibleTo, legacy: false, status: 'missing', expectedDigest: skill.digest, description: skill.description });

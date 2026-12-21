@@ -3,7 +3,7 @@ import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { detectAgents, getSupportedAgents } from 'skills';
 import { assertSafeDirectory, statOrNone } from './files.js';
-import { agentIds, type AgentId, type MetadataKey, type Scope } from './model.js';
+import { agentIds, physicalAgents, type AgentId, type MetadataKey, type Scope } from './model.js';
 
 export interface Context {
   cwd: string;
@@ -65,8 +65,9 @@ export function visibleAgents(agent: AgentId, scope: Scope = 'project'): string[
 
 export function agentLocations(context: Context): AgentLocation[] {
   return [
-    ...agentIds.map((agent) => ({ agent, path: context.targetRoot(agent), legacy: false, visibleTo: visibleAgents(agent, context.scope) })),
+    ...physicalAgents(agentIds).map((agent) => ({ agent, path: context.targetRoot(agent), legacy: false, visibleTo: visibleAgents(agent, context.scope) })),
     { agent: 'codex', path: join(context.root, '.codex', 'skills'), legacy: true, visibleTo: ['codex'] },
+    { agent: 'gemini-cli', path: join(context.root, '.gemini', 'skills'), legacy: true, visibleTo: ['gemini-cli'] },
   ];
 }
 

@@ -1,4 +1,4 @@
-# SkillHub v0.1.0 Alpha
+# SkillHub v0.2.0 Alpha
 
 本地优先的跨 Agent Skills 管理工具。通过可移植的配置、固定版本锁文件和实际部署状态，让个人开发者与团队能够复现 AI Agent 的能力环境。
 
@@ -29,14 +29,16 @@ pnpm cli remove code-review
 
 使用 `--cwd <项目根目录>` 管理其他项目，使用 `--scope user` 管理用户级目录。`--json` 返回结构化结果，适用于 Agent 与 CI。
 
-## MVP 功能
+## 已实现功能
 
-- 支持 Codex、Claude Code 的项目级与用户级目录，盘点旧版 Codex 目录；共享 `.agents/skills` 会显示可能受影响的其他 Agent。
+- 支持 Codex、Claude Code、Gemini CLI 的项目级与用户级目录；Codex 与 Gemini 的 `.agents/skills` 共用物理部署，其他可见 Agent 和替代目录通过清单展示。
 - 复用 Vercel `skills@1.11.0` SDK 获取指定的公共 GitHub Skill，记录完整 Git commit；本地单个 Skill 文件夹通过格式校验后导入。
 - 复制部署、内容 SHA-256 校验、版本锁文件、固定版本离线恢复。
 - 区分托管、外部管理、缺失、修改和冲突状态，保护手工编辑。
 - 可预览的操作计划以及带锁、事务日志、暂存、恢复的文件写入流程。
 - 本地静态规则检查及 CI 的严重度退出码。
+- 版本历史、更新文件差异、风险增减、指定历史版本回滚、可选的内容绑定审核令牌。
+- 内置/Cisco 审计引擎、JSON 与 SARIF 报告，以及已验证的 Vercel v2 GitHub 项目锁迁移。
 
 | 命令 | 功能 |
 | --- | --- |
@@ -50,14 +52,37 @@ pnpm cli remove code-review
 | `verify` | 校验完整性并检查策略 |
 | `remove <name>` | 卸载托管 Skill |
 | `recover` | 恢复中断的写入事务 |
+| `versions [name]` | 查看当前与历史版本 |
+| `diff <name>` | 预览更新或历史版本的文件与风险变化 |
+| `update <name>` | 更新到来源新版本，可加 `--all` 批量更新 |
+| `rollback <name>` | 恢复前一版本或 `--to` 指定版本 |
+| `audit [name]` | 本地安全审计，可选择 Cisco 与 SARIF |
+| `import-lock [file]` | 迁移已固定 commit、已验证摘要的 Vercel v2 项目锁 |
 
 `init`、`add`、`restore` 和 `remove` 可加 `--dry-run` 预览。对于内容完全一致的既有目录，可在 `add` 或 `restore` 时显式使用 `--adopt` 接管。重复 `add` 已锁定的相同来源会保持原版本。`add`、`restore` 和 `verify` 支持 `--fail-on high` 风险阻断阈值。
 
 项目提交 `skillhub.json` 和 `skillhub.lock.json`；项目中的 `.skillhub` 保存机器本地状态与操作日志。缓存默认在 `~/.skillhub/objects/sha256`，可用 `SKILLHUB_HOME` 更改。GitHub 来源使用完整 commit 恢复，本地可移植来源需要随项目共享其源文件。哈希覆盖排序后的相对文件路径和原始字节。
 
-## 目前边界
+## 版本管理与审计体验
 
-Alpha 采用复制部署和标准 Agent 路径。跨 Agent 共享目录仅表示可能被相应工具发现，实际触发效果以对应 Agent 的运行环境为准。基础安全扫描为启发式规则，风险发现可用于人工审阅；需要阻断 CI 时可选择 `verify --fail-on high`。完整版本差异、专业扫描器、远程搜索及桌面界面将在后续版本交付。
+```sh
+pnpm cli versions
+pnpm cli update code-review --dry-run --patch --fail-on high
+pnpm cli update code-review --approve <预览生成的令牌> --fail-on high
+pnpm cli rollback code-review --dry-run --patch --offline
+pnpm cli rollback code-review --offline
+pnpm cli audit --fail-on high --format json
+```
+
+本地 Skill 的新版本来自原来源文件夹的修改；GitHub 来源从配置 ref 获取内容。固定到完整 commit 的来源可以通过 `--ref <新分支、标签或commit>` 明确选定新版本。`--patch` 会展示原始文本差异，摘要默认显示文件增删改和风险变化。审核令牌包含内容、扫描器版本、发现项与策略；添加 `--require-review` 可在实际操作前要求有效令牌。
+
+审计支持 `--engine builtin|cisco|both` 与 `--format json|sarif`。Cisco 是可选依赖，使用 Python 虚拟环境安装 `cisco-ai-skill-scanner==2.3.3` 后，可以用 `--scanner-path <执行文件路径>` 指定。扫描器未完成时命令返回失败状态。更多细节见英文 README 的审计章节及验证记录。
+
+Vercel 已有项目可用 `pnpm cli import-lock skills-lock.json --agent codex --dry-run` 预览迁移，正式导入可加 `--adopt` 接管内容完全一致的常规目录。原上游锁文件保留。
+
+## 当前界面与边界
+
+Alpha 采用复制部署和标准 Agent 路径。实际触发效果以对应 Agent 的运行环境为准。内置安全扫描为启发式规则，Cisco 扩展提供进一步分析；安全结论需要结合扫描覆盖和内容审阅。需要阻断 CI 时可选择 `audit --fail-on high`。CLI 可在 PowerShell、CMD、Git Bash 和 IDE 终端使用；安装 npm 包后直接运行 `skillhub` 即可。桌面 GUI、远程搜索及更多 Agent 扩展将在后续版本实现。
 
 跨平台测试工作流已配置，实际本地验收见 [验证记录](docs/verification.md)。
 

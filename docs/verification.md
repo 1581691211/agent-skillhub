@@ -1,4 +1,27 @@
-# v0.1.0 Alpha verification
+# Verification history
+
+## v0.2.0 Alpha verification
+
+Verified locally on Windows with Node.js 24.16.0, pnpm 11.25.0, Python 3.13.14 and Cisco Skill Scanner 2.3.3 installed in an isolated Python environment.
+
+| Check | Result |
+| --- | --- |
+| Frozen dependency install and TypeScript/CLI build | Pass |
+| Full v0.1 regression plus v0.2 E2E with real GitHub and Cisco gates | 19/19 pass (62.41 seconds) |
+| Actual pinned GitHub install and real Vercel SDK v2 lock generation/import | Pass |
+| Remote commit switch and offline rollback; local source updates and rollback | Pass |
+| v0.1 state migration, history, exact approval token and stale-token rejection | Pass |
+| Ownership protection, atomic multi-Skill updates, cache recovery and shared Codex/Gemini target | Pass |
+| Real Cisco preinstall scan and installed-content audit, SARIF and failed-scanner gate | Pass |
+| Independent npm installation of `@skillhub/cli@0.2.0`, add, diff, approved update, history, offline rollback, dual-engine audit, verify | Pass |
+| `pnpm audit --json` (Node dependency graph) | Zero reported advisories |
+| Python `pip check` in the optional scanner environment | No broken requirements |
+
+The GitHub tests use real `vercel-labs/skills` commits `97dc068369c333513f644050f39315cb745d73d4` and `e38ab1b76b41809728763c3be2593e94d288b012`. The tests generated the upstream project lock using its actual SDK, verified its hash, imported with explicit adoption, preserved the upstream lock bytes, switched commits, and rolled back offline. Local risky content fixtures were text-only and executed no Skill instructions. The packaged CLI emitted a SARIF 2.1.0 report with complete requested engine coverage.
+
+GitHub-hosted CI now includes standard Windows/macOS/Linux checks and an optional manually dispatched live GitHub/Cisco integration job. Hosted runs and native Agent runtime checks remain pending. Gemini was verified through the CLI's physical deployment and inventory fixtures. The separate Python scanner environment was dependency-consistency checked; the npm audit result pertains to the Node dependency graph.
+
+## v0.1.0 Alpha verification
 
 Local environment: Windows, Node.js 24.16.0, pnpm 11.25.0, npm 11.13.0 and Git 2.55.0.
 

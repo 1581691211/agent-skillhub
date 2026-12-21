@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { type Context } from './context.js';
 import { SkillHubError, conflict } from './errors.js';
 import { assertSafeDirectory, DIGEST_PATTERN, readTree, statOrNone, writeTree, type SkillTree } from './files.js';
-import { type LockedSkill } from './model.js';
+import { physicalAgents, type LockedSkill } from './model.js';
 import { parseSkill } from './skill.js';
 import { acquireSkill } from './sources.js';
 
@@ -38,6 +38,16 @@ export async function cacheTree(context: Context, tree: SkillTree): Promise<void
 export async function getLockedTree(context: Context, skill: LockedSkill, offline: boolean): Promise<SkillTree> {
   const cached = await readObject(context, skill.digest);
   if (cached) { parseSkill(cached, skill.name); return cached; }
+  // A verified on-disk copy can recover a missing cache object, including pre-v0.2 deployments.
+  for (const agent of physicalAgents(skill.agents)) {
+    const folder = join(context.targetRoot(agent), skill.name);
+    try {
+      await assertSafeDirectory(context.root, folder);
+      if (!await statOrNone(folder)) continue;
+      const tree = await readTree(folder);
+      if (tree.digest === skill.digest) { parseSkill(tree, skill.name); return tree; }
+    } catch { /* Another target or the pinned source may still supply the exact content. */ }
+  }
   if (offline && skill.source.kind === 'github') throw new SkillHubError(`No cached content for ${skill.name}; retry without --offline`);
   const acquired = await acquireSkill(context, skill.source, skill.name, skill.commit);
   if (acquired.tree.digest !== skill.digest || acquired.path !== skill.path || acquired.commit !== skill.commit) {

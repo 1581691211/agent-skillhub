@@ -1,46 +1,34 @@
 import { isDeepStrictEqual } from 'node:util';
 import { join } from 'node:path';
 import { scanFiles, exceedsThreshold, SCANNER_VERSION, type Severity } from '@skillhub/scanner';
+import { auditTree, type ScanOptions } from './audit.js';
 import { type Context } from './context.js';
 import { planDeployment } from './deployment.js';
 import { conflict, SkillHubError } from './errors.js';
 import { validateName, type SkillTree } from './files.js';
 import { scanScope } from './inventory.js';
 import { readProject, serializeProject } from './metadata.js';
-import { emptyLock, emptyManifest, emptyState, agentSchema, type AgentId, type LockedSkill, type Manifest, type Lock } from './model.js';
+import { emptyLock, emptyManifest, emptyState, physicalAgents, type AgentId } from './model.js';
 import { parseSkill } from './skill.js';
 import { acquireSkill, parseSourceInput } from './sources.js';
 import { cacheTree, getLockedTree, readObject } from './store.js';
-import { applyTransaction, pendingTransaction, targetDigest, withWriteLock } from './transaction.js';
+import { applyTransaction, targetDigest, withWriteLock } from './transaction.js';
+import { execute, setLocked, uniqueAgents } from './operations.js';
+import { recordVersion } from './history.js';
 
 export { createContext, agentLocations, detectedLocations, visibleAgents } from './context.js';
 export { SkillHubError, errorMessage } from './errors.js';
 export { scanScope, markNameConflicts } from './inventory.js';
 export { agentIds, type AgentId, type Scope } from './model.js';
 export type { Change } from './deployment.js';
+export { versions } from './history.js';
+export { update, rollback, type UpdateOptions, type RollbackOptions } from './upgrade.js';
+export { audit, auditSarif, writeAuditReport, type AuditReport, type ScanOptions } from './audit.js';
+export { importVercelLock, type ImportOptions } from './migrate.js';
 
-interface MutationOptions { dryRun?: boolean; adopt?: boolean; failOn?: Severity | 'none' }
+interface MutationOptions extends ScanOptions { dryRun?: boolean; adopt?: boolean }
 interface AddOptions extends MutationOptions { skill?: string; ref?: string; agents?: AgentId[]; offline?: boolean }
 interface RestoreOptions extends MutationOptions { offline?: boolean }
-
-function uniqueAgents(agents: AgentId[]): AgentId[] {
-  const ids = [...new Set(agents.map((agent) => agentSchema.parse(agent)))];
-  if (!ids.length) throw new SkillHubError('At least one Agent is required');
-  return ids.sort();
-}
-
-async function execute<T>(context: Context, dryRun: boolean | undefined, action: () => Promise<T>): Promise<T> {
-  if (dryRun) {
-    if (await pendingTransaction(context)) conflict('Run skillhub recover before planning another operation');
-    return action();
-  }
-  return withWriteLock(context, action);
-}
-
-function setLocked(manifest: Manifest, lock: Lock, skill: LockedSkill): void {
-  manifest.skills = [...manifest.skills.filter((entry) => entry.name !== skill.name), { name: skill.name, source: skill.source, agents: skill.agents }].sort((a, b) => a.name.localeCompare(b.name, 'en'));
-  lock.skills = [...lock.skills.filter((entry) => entry.name !== skill.name), skill].sort((a, b) => a.name.localeCompare(b.name, 'en'));
-}
 
 export async function initialize(context: Context, agents?: AgentId[], dryRun = false) {
   return execute(context, dryRun, async () => {
@@ -80,13 +68,15 @@ export async function addSkill(context: Context, input: string, options: AddOpti
     }
     setLocked(project.manifest, project.lock, locked);
     const plan = await planDeployment(context, project.lock.skills, project.state, new Set([locked.name]), options.adopt);
-    const findings = scanFiles(tree.files);
+    const scan = await auditTree(tree, locked.name, options);
+    const findings = scan.findings;
     const policyFailed = exceedsThreshold(findings, options.failOn ?? 'none');
-    if (!options.dryRun && !policyFailed) {
+    if (!options.dryRun && !policyFailed && scan.complete) {
       await cacheTree(context, tree);
+      recordVersion(plan.state, locked, 'install');
       await applyTransaction(context, plan.steps, project.snapshot, serializeProject(project.manifest, project.lock, plan.state));
     }
-    return { skill: locked, dryRun: !!options.dryRun, policyFailed, applied: !options.dryRun && !policyFailed, changes: plan.changes, scannerVersion: SCANNER_VERSION, findings };
+    return { skill: locked, dryRun: !!options.dryRun, coverageComplete: scan.complete, policyFailed, applied: !options.dryRun && !policyFailed && scan.complete, changes: plan.changes, scannerVersion: SCANNER_VERSION, findings, audit: scan };
   });
 }
 
@@ -99,18 +89,21 @@ export async function restore(context: Context, options: RestoreOptions = {}) {
     const findings = [];
     for (const skill of project.lock.skills) {
       const tree = await getLockedTree(context, skill, options.offline ?? false);
-      findings.push({ name: skill.name, findings: scanFiles(tree.files) });
+      const scan = await auditTree(tree, skill.name, options);
+      findings.push({ name: skill.name, findings: scan.findings, complete: scan.complete, audit: scan });
       if (!options.dryRun) await cacheTree(context, tree);
     }
     const policyFailed = findings.some((entry) => exceedsThreshold(entry.findings, options.failOn ?? 'none'));
-    if (!options.dryRun && !policyFailed) {
+    const coverageComplete = findings.every((entry) => entry.complete);
+    if (!options.dryRun && !policyFailed && coverageComplete) {
+      for (const skill of project.lock.skills) recordVersion(plan.state, skill, 'restore');
       const after = serializeProject(project.manifest, project.lock, plan.state);
       // Frozen recovery preserves the exact committed metadata, including JSON formatting.
       after.manifest = project.snapshot.manifest;
       after.lock = project.snapshot.lock;
       await applyTransaction(context, plan.steps, project.snapshot, after);
     }
-    return { dryRun: !!options.dryRun, frozen: true, policyFailed, applied: !options.dryRun && !policyFailed, changes: plan.changes, scannerVersion: SCANNER_VERSION, findings };
+    return { dryRun: !!options.dryRun, frozen: true, coverageComplete, policyFailed, applied: !options.dryRun && !policyFailed && coverageComplete, changes: plan.changes, scannerVersion: SCANNER_VERSION, findings };
   });
 }
 
@@ -120,7 +113,7 @@ export async function removeSkill(context: Context, name: string, dryRun = false
     const project = await readProject(context);
     const locked = project.lock.skills.find((skill) => skill.name === name);
     if (!locked) throw new SkillHubError(`Skill is not in the lockfile: ${name}`);
-    for (const agent of locked.agents) {
+    for (const agent of physicalAgents(locked.agents)) {
       if (!project.state.deployments.some((entry) => entry.name === name && entry.agent === agent) && await targetDigest(context, agent, name) !== null) {
         conflict(`Unmanaged directory cannot be removed: ${join(context.targetRoot(agent), name)}`);
       }
@@ -128,7 +121,11 @@ export async function removeSkill(context: Context, name: string, dryRun = false
     project.manifest.skills = project.manifest.skills.filter((skill) => skill.name !== name);
     project.lock.skills = project.lock.skills.filter((skill) => skill.name !== name);
     const plan = await planDeployment(context, project.lock.skills, project.state, new Set([name]));
-    if (!dryRun) await applyTransaction(context, plan.steps, project.snapshot, serializeProject(project.manifest, project.lock, plan.state));
+    if (!dryRun) {
+      recordVersion(plan.state, locked, 'baseline');
+      recordVersion(plan.state, locked, 'remove');
+      await applyTransaction(context, plan.steps, project.snapshot, serializeProject(project.manifest, project.lock, plan.state));
+    }
     return { name, dryRun, changes: plan.changes };
   });
 }
@@ -141,15 +138,16 @@ export async function verify(context: Context, threshold: Severity | 'none' = 'n
   if (inventory.pendingRecovery) issues.push('An interrupted transaction requires recovery');
   const findings = [];
   for (const locked of project.lock.skills) {
-    for (const agent of locked.agents) {
+    for (const agent of physicalAgents(locked.agents)) {
       const item = inventory.items.find((entry) => !entry.legacy && entry.agent === agent && entry.name === locked.name);
       if (item?.status !== 'tracked' || item.digest !== locked.digest) issues.push(`${locked.name} (${agent}): ${item?.status ?? 'missing'}`);
       if (item?.sameNameConflict) issues.push(`${locked.name} (${agent}): conflicting content also discovered under the same name`);
+      if (item?.scanComplete === false) issues.push(`${locked.name} (${agent}): scanner finding limit reached`);
       if (item?.findings?.length) findings.push(...item.findings.map((finding) => ({ ...finding, name: locked.name, agent })));
     }
   }
   for (const deployed of project.state.deployments) {
-    if (!project.lock.skills.some((skill) => skill.name === deployed.name && skill.agents.includes(deployed.agent))) issues.push(`${deployed.name} (${deployed.agent}): stale deployment`);
+    if (!project.lock.skills.some((skill) => skill.name === deployed.name && physicalAgents(skill.agents).includes(deployed.agent))) issues.push(`${deployed.name} (${deployed.agent}): stale deployment`);
   }
   const policyFailed = exceedsThreshold(findings, threshold);
   return { ok: !issues.length && !policyFailed, issues, policyFailed, threshold, scannerVersion: SCANNER_VERSION, findings, checked: project.lock.skills.length };

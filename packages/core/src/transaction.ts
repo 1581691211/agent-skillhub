@@ -8,13 +8,13 @@ import { type Context, checkMetadataDirectory, ensureMetadataDirectory } from '.
 import { conflict, errorMessage, SkillHubError } from './errors.js';
 import { assertSafeDirectory, atomicText, digestAt, readText, stableJson, statOrNone, writeTree } from './files.js';
 import { readSnapshot } from './metadata.js';
-import { agentSchema, digestSchema, metadataKeys, nameSchema, type MetadataSnapshot } from './model.js';
+import { agentSchema, digestSchema, metadataKeys, nameSchema, physicalAgent, type MetadataSnapshot } from './model.js';
 import { readObject } from './store.js';
 
 const stepSchema = z.object({
   agent: agentSchema, name: nameSchema,
   oldDigest: digestSchema.nullable(), newDigest: digestSchema.nullable(),
-}).strict().refine((step) => step.oldDigest !== step.newDigest);
+}).strict().refine((step) => step.oldDigest !== step.newDigest && step.agent === physicalAgent(step.agent));
 export type Step = z.infer<typeof stepSchema>;
 const snapshotSchema = z.object({ manifest: z.string().nullable(), lock: z.string().nullable(), state: z.string().nullable() }).strict();
 const journalSchema = z.object({

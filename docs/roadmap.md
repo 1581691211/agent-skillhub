@@ -12,13 +12,13 @@
 - [x] Static risk findings and optional CI threshold
 - [x] E2E fixture suite and multi-platform GitHub Actions configuration
 
-## v0.2 — Version and policy
+## v0.2.0 Alpha — Version and policy
 
-- Update preview, per-file diff and risk changes
-- Explicit version rollback and approval records tied to the content digest
-- Import Vercel Skills lockfiles with re-verification
-- Optional Cisco security-scanner adapter and structured audit reporting
-- Expand compatibility tests to Gemini CLI and additional Agent locations
+- [x] Update preview, bounded per-file text diff and risk changes
+- [x] Explicit version rollback and optional review tokens tied to exact content and policy
+- [x] Import verified Vercel v2 GitHub project lockfiles
+- [x] Optional Cisco Scanner 2.3.3 and structured JSON/SARIF audit reporting
+- [x] Gemini CLI shared physical directory support and alternate-directory inventory
 
 ## v0.3 — Desktop beta
 

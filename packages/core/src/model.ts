@@ -1,9 +1,13 @@
 import { z } from 'zod';
 import { DIGEST_PATTERN, validName } from './files.js';
 
-export const agentIds = ['codex', 'claude-code'] as const;
+export const agentIds = ['codex', 'claude-code', 'gemini-cli'] as const;
 export const agentSchema = z.enum(agentIds);
 export type AgentId = z.infer<typeof agentSchema>;
+export const defaultAgents: AgentId[] = ['codex', 'claude-code'];
+/** Codex and Gemini discover the same managed .agents/skills directory. */
+export function physicalAgent(agent: AgentId): AgentId { return agent === 'gemini-cli' ? 'codex' : agent; }
+export function physicalAgents(agents: readonly AgentId[]): AgentId[] { return [...new Set(agents.map(physicalAgent))]; }
 export const scopeSchema = z.enum(['project', 'user']);
 export type Scope = z.infer<typeof scopeSchema>;
 export const nameSchema = z.string().refine(validName, 'Invalid Skill name');
@@ -22,7 +26,7 @@ export type Source = z.infer<typeof sourceSchema>;
 const agentsSchema = z.array(agentSchema).min(1).refine((agents) => new Set(agents).size === agents.length, 'Duplicate target agent');
 const dependencySchema = z.object({ name: nameSchema, source: sourceSchema, agents: agentsSchema }).strict();
 export type Dependency = z.infer<typeof dependencySchema>;
-const lockedSkillSchema = dependencySchema.extend({
+export const lockedSkillSchema = dependencySchema.extend({
   commit: commitSchema.optional(),
   path: z.string().min(1),
   digest: digestSchema,
@@ -48,15 +52,27 @@ export type Lock = z.infer<typeof lockSchema>;
 
 export const deploymentSchema = z.object({ name: nameSchema, agent: agentSchema, digest: digestSchema }).strict();
 export type Deployment = z.infer<typeof deploymentSchema>;
+const reviewSchema = z.object({
+  token: digestSchema,
+  scanner: z.string().min(1),
+  threshold: z.enum(['none', 'info', 'low', 'medium', 'high', 'critical']),
+}).strict();
+export type Review = z.infer<typeof reviewSchema>;
+export const versionSchema = z.object({
+  id: z.uuid(), time: z.iso.datetime(), operation: z.enum(['baseline', 'install', 'update', 'rollback', 'restore', 'remove', 'import']),
+  skill: lockedSkillSchema, review: reviewSchema.optional(),
+}).strict();
+export type VersionRecord = z.infer<typeof versionSchema>;
 export const stateSchema = z.object({
   schemaVersion: z.literal(1),
-  deployments: z.array(deploymentSchema).refine((items) => new Set(items.map((item) => `${item.agent}/${item.name}`)).size === items.length, 'Duplicate deployed target'),
+  deployments: z.array(deploymentSchema).refine((items) => items.every((item) => item.agent === physicalAgent(item.agent)) && new Set(items.map((item) => `${item.agent}/${item.name}`)).size === items.length, 'Duplicate or non-canonical deployed target'),
+  history: z.array(versionSchema).refine((items) => new Set(items.map((item) => item.id)).size === items.length, 'Duplicate history ID').default([]),
 }).strict();
 export type State = z.infer<typeof stateSchema>;
 
 export const metadataKeys = ['manifest', 'lock', 'state'] as const;
 export type MetadataKey = typeof metadataKeys[number];
 export type MetadataSnapshot = Record<MetadataKey, string | null>;
-export function emptyManifest(agents: AgentId[] = [...agentIds]): Manifest { return { schemaVersion: 1, agents, skills: [] }; }
+export function emptyManifest(agents: AgentId[] = [...defaultAgents]): Manifest { return { schemaVersion: 1, agents, skills: [] }; }
 export function emptyLock(): Lock { return { schemaVersion: 1, digestAlgorithm: 'sha256-tree-v1', skills: [] }; }
-export function emptyState(): State { return { schemaVersion: 1, deployments: [] }; }
+export function emptyState(): State { return { schemaVersion: 1, deployments: [], history: [] }; }

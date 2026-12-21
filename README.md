@@ -1,4 +1,4 @@
-# SkillHub (v0.1.0 Alpha)
+# SkillHub (v0.2.0 Alpha)
 
 Local-first, reproducible management for AI Agent Skills. Manage a project's Skills as locked dependencies, inspect their deployed content, and restore exact versions from another machine.
 
@@ -6,7 +6,7 @@ Local-first, reproducible management for AI Agent Skills. Manage a project's Ski
 
 ## Status
 
-This is a locally tested CLI alpha. Codex and Claude Code are the managed targets. The source and Agent registry provider is the published [`skills@1.11.0`](https://github.com/vercel-labs/skills) SDK. The SDK stages content in a temporary project; SkillHub manages the real deployments, immutable cache, local ownership, and transaction recovery.
+This is a locally tested CLI alpha. Codex, Claude Code and Gemini CLI are the managed targets. The source and Agent registry provider is the published [`skills@1.11.0`](https://github.com/vercel-labs/skills) SDK. The SDK stages content in a temporary project; SkillHub manages the real deployments, immutable cache, local ownership, version history, review decisions, and transaction recovery.
 
 ## Quick start
 
@@ -39,7 +39,7 @@ Public GitHub sources accept `github:owner/repo`, `https://github.com/owner/repo
 pnpm cli add github:vercel-labs/skills --skill find-skills --ref 97dc068369c333513f644050f39315cb745d73d4 --agent codex --dry-run
 ```
 
-The CLI can be packed locally with `pnpm --filter @skillhub/cli pack`. The resulting tarball installs a standalone `skillhub` executable. npm publication and public package naming are pending.
+The CLI can be packed locally with `pnpm --filter @skillhub/cli pack`. The resulting tarball installs a standalone `skillhub` executable via `npm install -g <tarball>`. It can be run from PowerShell, CMD, Bash or an IDE terminal. npm publication and public package naming are pending. A desktop GUI is the next planned user interface.
 
 ## Commands
 
@@ -55,10 +55,16 @@ The CLI can be packed locally with `pnpm --filter @skillhub/cli pack`. The resul
 | `verify` | Check deployments and optionally enforce `--fail-on high` |
 | `remove <name>` | Remove an owned Skill and update the manifest and lock |
 | `recover` | Recover an interrupted operation; writes also attempt recovery automatically |
+| `versions [name]` | Show locked content versions and local history; `history` is an alias |
+| `update [name]` | Fetch and audit updated content, use `--all` for a whole project |
+| `diff <name>` | Preview file and risk differences; add `--patch` to see bounded text patches |
+| `rollback <name>` | Apply an earlier recorded version; `--to` accepts an ID, full digest or commit |
+| `audit [name]` | Scan deployed Skills with builtin, Cisco or both engines; JSON and SARIF output |
+| `import-lock [file]` | Migrate a verified Vercel v2 GitHub project lockfile |
 
-Global options are `--cwd`, `--scope project|user|all`, and `--json`. `scan` and `agents` default to both scopes; other commands default to the project. `--scope all` works with `scan`, `agents` and `list`. `init`, `add`, `restore` and `remove` support `--dry-run`. `add` and `restore` support `--adopt` to take ownership of pre-existing directories only when their content exactly matches the desired digest. The heuristic scanner reports findings with a rule, severity, file and line. `add`, `restore` and `verify` accept `--fail-on high` to enforce a high-severity threshold; install and restore leave Agent directories untouched when the threshold is exceeded.
+Global options are `--cwd`, `--scope project|user|all`, and `--json`. `scan` and `agents` default to both scopes; other commands default to the project. `--scope all` works with `scan`, `agents` and `list`. Mutating deployment commands support `--dry-run`, and install/restore/update/rollback/import support `--adopt` for identical pre-existing content. The security scanner reports rule, severity, applicable file and line. `add`, `restore`, `update`, `rollback`, `import-lock`, `audit` and `verify` accept an explicit `--fail-on high` threshold.
 
-Exit codes: `0` success, `1` invalid input or operational error, `2` local scan threshold exceeded, `3` ownership, integrity, recovery or lock conflict. JSON responses carry `schemaVersion: 1`. Operational errors appear on stderr.
+Exit codes: `0` success, `1` invalid input, operational error or incomplete requested audit, `2` scan threshold exceeded, `3` ownership, integrity, recovery or lock conflict. JSON responses carry `schemaVersion: 1`. Operational errors appear on stderr.
 
 ## Supported targets
 
@@ -66,8 +72,9 @@ Exit codes: `0` success, `1` invalid input or operational error, `2` local scan 
 | --- | --- | --- |
 | Codex | `.agents/skills` | `~/.agents/skills` |
 | Claude Code | `.claude/skills` | `~/.claude/skills` |
+| Gemini CLI | `.agents/skills` (shared) | `~/.agents/skills` (shared) |
 
-Shared paths may be visible to additional registered Agents (e.g. Gemini CLI). Each deployment plan reports this potential visibility. Legacy `.codex/skills` paths are included in read-only inventory. The alpha uses standard directory locations; Agent-specific custom roots, nested-scope management and plugin/system discovery are future work.
+Codex and Gemini use one physical managed directory; one deployment plan step covers both requested Agents. Other registered Agents may discover the shared directory, and the plan reports potential visibility. Alternate `.codex/skills` and `.gemini/skills` paths are included in read-only inventory. Custom roots, nested-scope management and plugin/system discovery are future work.
 
 ## Reproducibility and ownership
 
@@ -84,7 +91,43 @@ project/
 
 The standard content cache is `~/.skillhub/objects/sha256/`. `SKILLHUB_HOME` overrides the data directory. `SKILLHUB_USER_HOME` supplies an alternate user-scope root for isolated testing or an explicitly selected environment.
 
-SkillHub tracks ownership locally. Existing unmanaged directories require explicit adoption and must exactly match the lock. Modified directories raise a conflict so their contents can be reviewed before replacement or removal. A fresh clone with committed generated Skill directories can use `restore --frozen --adopt` after inspection. `restore` preserves the manifest and lockfile bytes. Repeating `add` for the same locked source preserves the recorded version; release upgrades and version history will have dedicated commands in v0.2.
+SkillHub tracks ownership locally. Existing unmanaged directories require explicit adoption and must exactly match the lock. Modified directories raise a conflict so their contents can be reviewed before replacement or removal. A fresh clone with committed generated Skill directories can use `restore --frozen --adopt` after inspection. `restore` preserves the manifest and lockfile bytes. Repeating `add` for the same locked source preserves the recorded version. The v0.2 CLI reads v0.1 state and records baseline history when updating an existing version for the first time; use v0.2 for subsequent management.
+
+## Review, update and rollback
+
+```sh
+pnpm cli versions code-review
+pnpm cli update code-review --dry-run --patch --fail-on high
+pnpm cli update code-review --approve <approval-token> --fail-on high
+pnpm cli rollback code-review --dry-run --offline --patch
+pnpm cli rollback code-review --offline
+```
+
+For local Skills, edit the original source folder to create a new version. Remote updates resolve the configured ref again; a source pinned to a commit remains pinned until `--ref <branch|tag|commit>` selects another ref. Review tokens bind the old/new source and content, scanner versions, findings and severity threshold. Use `--require-review` to require a matching token before changes are applied; keep the same engine and threshold used by preview. History is stored in local state, content snapshots in the verified cache. Default rollback selects the previous distinct version and keeps the current requested Agents. `--to` chooses an exact history ID, full digest or commit. `--offline` retrieves historical content from the cache or an exact available local copy.
+
+File summaries are available by default. `--patch` explicitly includes raw UTF-8 changes (including potentially sensitive text). Patches have per-file, total, time and file-count bounds; summaries identify omitted patches. Risk comparison matches equal engine/rule/severity/path/message findings across versions, so movement of an otherwise identical finding between lines is treated as retained.
+
+## Security audit and lock migration
+
+```sh
+pnpm cli audit --fail-on high --format json
+pnpm cli audit code-review --format sarif --output audit.sarif
+pnpm cli import-lock skills-lock.json --agent codex --dry-run
+```
+
+For professional local analysis, install [Cisco Skill Scanner](https://github.com/cisco-ai-defense/skill-scanner) 2.3.3 in a Python virtual environment:
+
+```sh
+python -m venv .scanner-venv
+# Activate the environment for your shell, then:
+python -m pip install cisco-ai-skill-scanner==2.3.3
+skill-scanner --version
+pnpm cli audit --engine both --fail-on high
+```
+
+An absolute executable can be provided with `--scanner-path` or `SKILLHUB_CISCO_SCANNER`. Each requested engine receives verified temporary content. Cisco runs with local core analyzers, and the CLI normalizes its JSON output without copying snippets or descriptions containing potentially sensitive content. Coverage failure, timeout or unsupported scanner version yields an incomplete audit and a failing exit code. `add`, `restore`, `diff`, `update`, `rollback` and `import-lock` also accept `--engine both` to inspect candidate contents using both engines before deploying them.
+
+Vercel import supports project lockfile version 2 with a public GitHub source, fixed full commit and verified whole-folder hash. The original Vercel hash is checked using its compatible CRLF and exclusion rules; the resulting SkillHub lock uses its own raw-byte digest. Existing directories require explicit `--adopt` with identical content, and existing links, renamed/version-1/unverified/file-only/subagent or other source types require manual migration. The upstream lockfile remains intact.
 
 ## Safety and limits
 
@@ -107,6 +150,6 @@ pnpm test
 pnpm typecheck
 ```
 
-Set `SKILLHUB_TEST_NETWORK=1` to include the pinned public GitHub test. The CI workflow runs the normal test suite on Windows, macOS and Linux with Node.js 22 and 24. The current local results and platform limitations are recorded in [docs/verification.md](docs/verification.md).
+Set `SKILLHUB_TEST_NETWORK=1` to include pinned GitHub source and real SDK lock migration tests. Set `SKILLHUB_TEST_CISCO` to an absolute Cisco 2.3.3 executable for a real integration test. The CI workflow is configured for the normal test suite on Windows, macOS and Linux with Node.js 22 and 24. Local results and platform verification are recorded in [docs/verification.md](docs/verification.md).
 
 License: MIT. See [LICENSE](LICENSE), [third-party notices](THIRD_PARTY_NOTICES.md), [contributing](CONTRIBUTING.md) and [security](SECURITY.md).
