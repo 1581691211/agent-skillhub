@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { join, posix } from 'node:path';
-import { scanFiles, exceedsThreshold, SCANNER_VERSION, type Severity } from '@skillhub/scanner';
+import { scanFiles, exceedsThreshold, SCANNER_VERSION } from '@skillhub/scanner';
 import { audit, auditTree, type ScanOptions } from './audit.js';
 import { type Context } from './context.js';
 import { planDeployment } from './deployment.js';
