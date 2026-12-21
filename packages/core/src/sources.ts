@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -29,11 +29,12 @@ export async function parseSourceInput(context: Context, input: string, ref?: st
   const localStat = await statOrNone(local);
   if (!localStat?.isDirectory() || localStat.isSymbolicLink()) throw new SkillHubError(`Local source must be a regular Skill directory: ${input}`);
   if (!await statOrNone(join(local, 'SKILL.md'))) throw new SkillHubError('Local source must contain SKILL.md at its root');
-  const rel = relative(context.configDir, local);
+  const realLocal = await realpath(local);
+  const rel = relative(context.configDir, realLocal);
   return {
     kind: 'local',
-    path: context.scope === 'project' && !isAbsolute(rel) ? portablePath(rel || '.') : portablePath(local),
-    portable: context.scope === 'project' && isWithin(context.configDir, local),
+    path: context.scope === 'project' && !isAbsolute(rel) ? portablePath(rel || '.') : portablePath(realLocal),
+    portable: context.scope === 'project' && isWithin(context.configDir, realLocal),
   };
 }
 
