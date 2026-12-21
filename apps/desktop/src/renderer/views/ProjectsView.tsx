@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
-import type { AgentId, Change } from '@skillhub/core';
+import type { AgentId, BundleInspectResult, Change, ExportBundleResult } from '@skillhub/core';
 import type { Preferences } from '../../backend/preferences.js';
 import type { Result } from '../../backend/service.js';
 import { CopyValue, middleEllipsis } from '../components/CopyValue.js';
@@ -19,6 +19,7 @@ type Transaction =
   | { kind: 'initialize'; agents: AgentId[]; plan?: InitializePlan }
   | { kind: 'restore'; options: Options; plan?: RestorePlan }
   | { kind: 'import'; file: string; plan: ImportPlan }
+  | { kind: 'bundle'; file: string; applyBundlePolicy: boolean; adopt: boolean; plan: BundleInspectResult }
   | { kind: 'uninstall'; name: string; plan: RemovePlan };
 
 function StateBadge({ state, t }: { state: CheckState; t: Messages }) {
@@ -170,6 +171,7 @@ export function ProjectsView({ preferences, t, busy, setBusy, change, chooseProj
   const [notice, setNotice] = useState<keyof Messages | null>(null);
   const [transaction, setTransaction] = useState<Transaction | null>(null);
   const [batchAdoptOpen, setBatchAdoptOpen] = useState(false);
+  const [bundleExported, setBundleExported] = useState<ExportBundleResult | null>(null);
   const [verify, setVerify] = useState<VerifyResult | null>(null);
   const [frozenVerify, setFrozenVerify] = useState(false);
   const [failOn, setFailOn] = useState(preferences.defaultFailOn);
@@ -244,6 +246,21 @@ export function ProjectsView({ preferences, t, busy, setBusy, change, chooseProj
         if (planState(transaction.plan) === 'pass') void run(() => window.skillhub.restore({ ...transaction.options, dryRun: false }), scanned, true); break;
       case 'import':
         if (planState(transaction.plan) === 'pass') void run(() => window.skillhub.importVercelLock({ file: transaction.file, dryRun: false }), scanned, true); break;
+      case 'bundle':
+        if (planState(transaction.plan) === 'pass') {
+          void run(() => window.skillhub.importBundle({
+            file: transaction.file,
+            applyBundlePolicy: transaction.applyBundlePolicy,
+            adopt: transaction.adopt,
+            approve: transaction.plan.approvalToken,
+            dryRun: false,
+          }), result => {
+            setTransaction(null);
+            if (result.applied) completed();
+            else setError(result.policyViolations.join('; ') || (result.policyFailed ? t.policyBlocked : t.scanIncomplete));
+          }, true);
+        }
+        break;
       case 'uninstall':
         void run(() => window.skillhub.removeSkill({ name: transaction.name, dryRun: false }), completed, true); break;
     }
@@ -285,12 +302,29 @@ export function ProjectsView({ preferences, t, busy, setBusy, change, chooseProj
             <div className="workspace-counts">{([[t.lockedSkills, summary.lock.skills.length], [t.deployed, summary.deployments.length], [t.history, summary.historyCount]] as const).map(([label, count]) =>
               <div key={label}><strong className="mono">{count}</strong><span>{label}</span></div>)}</div>
             {summary.warnings.length > 0 && <div className="notice"><strong>{t.warnings}</strong><ul>{summary.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></div>}
+            {bundleExported && <div className="coverage-banner risk-pass">
+              <strong>{t.bundleExportedTitle}</strong> <span className="mono">{bundleExported.skills.length}</span> {t.skillGroups} ({bundleExported.bytes} {t.bytes})
+              <div style={{ marginTop: 4 }}><CopyValue value={bundleExported.outputPath} t={t} /></div>
+              {bundleExported.skills.some(s => s.secretFindingsCount > 0) && <p className="notice" style={{ marginTop: 6 }}>{t.bundleSecretWarning}</p>}
+            </div>}
             <div className="project-actions">
               <button disabled={disabled || summary.initialized} onClick={() => setTransaction({ kind: 'initialize', agents: summary.manifest.agents })}>{t.initialize}</button>
               <button disabled={busy || loading} onClick={() => { setVerify(null); void run(() => window.skillhub.verify({ failOn, frozen: frozenVerify }), setVerify); }}>{t.verify}</button>
               <label className="check-label"><input type="checkbox" disabled={busy || loading} checked={frozenVerify} onChange={event => { setFrozenVerify(event.target.checked); setVerify(null); }} />{t.frozenVerify}</label>
               <button disabled={disabled || !summary.initialized} onClick={() => setTransaction({ kind: 'restore', options: { offline: false, adopt: false } })}>{t.restore}</button>
               <button disabled={disabled} onClick={() => setBatchAdoptOpen(true)}>{t.batchAdoptOpenBtn}</button>
+              <button disabled={disabled || !summary.lock.skills.length} onClick={() => {
+                setBundleExported(null);
+                void run(() => window.skillhub.exportBundle({}), res => { setBundleExported(res); setNotice('operationComplete'); });
+              }}>{t.bundleExportBtn}</button>
+              <button disabled={disabled} onClick={() => void run(async () => {
+                const selected = await window.skillhub.chooseFile({ purpose: 'bundle' });
+                if (!selected.ok || !selected.data) return selected.ok ? { ok: true, data: null } as const : selected;
+                const result = await window.skillhub.inspectBundle({ file: selected.data });
+                return result.ok
+                  ? { ok: true, data: { kind: 'bundle', file: selected.data, applyBundlePolicy: false, adopt: false, plan: result.data } as const } as const
+                  : result;
+              }, result => { if (result) setTransaction(result); })}>{t.bundleImportBtn}</button>
               <button disabled={disabled || preferences.scope !== 'project'} title={preferences.scope === 'user' ? t.importProjectOnly : undefined}
                 onClick={() => void run(async () => {
                   const selected = await window.skillhub.chooseFile({ purpose: 'lock' });
@@ -334,7 +368,7 @@ export function ProjectsView({ preferences, t, busy, setBusy, change, chooseProj
             onChanged={() => { setNotice('operationComplete'); refresh(); }} onError={msg => setError(msg)} />}
         </>}
       </div>
-      {transaction && <Confirmation title={transaction.kind === 'import' ? t.importLock : t[transaction.kind]} busy={busy} close={() => setTransaction(null)} t={t}>
+      {transaction && <Confirmation title={transaction.kind === 'import' ? t.importLock : transaction.kind === 'bundle' ? t.bundleImportBtn : t[transaction.kind]} busy={busy} close={() => setTransaction(null)} t={t}>
         {transaction.kind === 'initialize' && <>
           <AgentChecks label={t.defaultAgents} selected={transaction.agents} change={value => setTransaction({ ...transaction, agents: value, plan: undefined })} t={t} disabled={busy} />
           {transaction.plan && <div className="project-plan"><p>{t.initializePreview}</p><div className="chips">{transaction.plan.manifest.agents.map(agent => <span className="chip" key={agent}>{agent}</span>)}</div></div>}
@@ -345,6 +379,42 @@ export function ProjectsView({ preferences, t, busy, setBusy, change, chooseProj
         </>}
         {transaction.kind === 'import' && <><CopyValue value={transaction.file} t={t} /><ScanPlan plan={transaction.plan}
           findings={transaction.plan.imported.flatMap(entry => entry.report.findings.map(finding => ({ ...finding, name: entry.skill.name })))} t={t} /></>}
+        {transaction.kind === 'bundle' && <div className="project-plan">
+          <CopyValue value={transaction.file} t={t} />
+          <div className="chips">
+            {transaction.plan.skills.map(entry => <span key={entry.skill.name} className="chip">
+              {entry.skill.name} · {entry.originKind}{entry.skill.enabled === false ? ` · ${t.disabled}` : ''}
+            </span>)}
+          </div>
+          {transaction.plan.conflicts.length > 0 && <div className="notice">
+            <strong>{t.conflict}</strong>
+            <ul>{transaction.plan.conflicts.map(msg => <li key={msg}>{msg}</li>)}</ul>
+          </div>}
+          {transaction.plan.bundlePolicy && !transaction.plan.existingPolicy && <label className="check-label">
+            <input type="checkbox" disabled={busy} checked={transaction.applyBundlePolicy}
+              onChange={event => {
+                const applyBundlePolicy = event.target.checked;
+                void run(() => window.skillhub.inspectBundle({ file: transaction.file, applyBundlePolicy, adopt: transaction.adopt }),
+                  plan => setTransaction({ ...transaction, applyBundlePolicy, plan }));
+              }} />{t.bundleApplyPolicy}
+          </label>}
+          <label className="check-label" title={t.adoptHelp}>
+            <input type="checkbox" disabled={busy} checked={transaction.adopt}
+              onChange={event => {
+                const adopt = event.target.checked;
+                void run(() => window.skillhub.inspectBundle({ file: transaction.file, applyBundlePolicy: transaction.applyBundlePolicy, adopt }),
+                  plan => setTransaction({ ...transaction, adopt, plan }));
+              }} />{t.adoptExisting}
+          </label>
+          <div className="review-token"><span className="meta muted">{t.approvalToken}</span>
+            <CopyValue value={transaction.plan.approvalToken} display={middleEllipsis(transaction.plan.approvalToken, 24)} t={t} /></div>
+          {transaction.plan.policyViolations.length > 0 && <div className="workspace-banner" role="alert">
+            <strong>{t.policyBlocked}</strong>
+            <ul>{transaction.plan.policyViolations.map(v => <li key={v}>{v}</li>)}</ul>
+          </div>}
+          <ScanPlan plan={transaction.plan}
+            findings={transaction.plan.skills.flatMap(entry => entry.findings.map(finding => ({ ...finding, name: entry.skill.name })))} t={t} />
+        </div>}
         {transaction.kind === 'uninstall' && <><p>{t.uninstallConfirm} <strong>{transaction.name}</strong></p><Changes changes={transaction.plan.changes} t={t} /></>}
         {busy && <p className="muted" role="status">{t.working}</p>}
         {error && <p className="notice" role="alert">{error}</p>}

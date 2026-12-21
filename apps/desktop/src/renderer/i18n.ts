@@ -169,6 +169,11 @@ const en = {
   reviewSelectUpdates: 'Select available updates', reviewSelectSafeUpdates: 'Select zero-new-risk',
   reviewEvidenceScripts: 'Script changes', reviewEvidenceNetSecret: 'Net / secret signals',
   reviewEvidenceShell: 'Shell / exec signals',
+  bundleExportBtn: 'Export Bundle (.skillhub.zip)',
+  bundleImportBtn: 'Import Bundle (.skillhub.zip)',
+  bundleExportedTitle: 'Portable bundle saved:',
+  bundleSecretWarning: 'Warning: potential secret/credential findings detected in exported Skills. Review before sharing.',
+  bundleApplyPolicy: 'Apply policy bundled in archive (only when workspace has no policy)',
 } as const;
 
 export type Messages = Record<keyof typeof en, string>;
@@ -344,6 +349,11 @@ const zh: Messages = {
   reviewSelectUpdates: '全选有更新项', reviewSelectSafeUpdates: '仅选无新增风险',
   reviewEvidenceScripts: '脚本新增/改动', reviewEvidenceNetSecret: '联网/凭据迹象',
   reviewEvidenceShell: '命令/执行迹象',
+  bundleExportBtn: '导出离线包 (.skillhub.zip)',
+  bundleImportBtn: '导入离线包 (.skillhub.zip)',
+  bundleExportedTitle: '可移植离线包已保存：',
+  bundleSecretWarning: '警告：导出的技能中检测到疑似凭据/密钥发现，分享给他人前请先审阅或排除。',
+  bundleApplyPolicy: '导入包内仓库策略（仅在当前工作区尚未配置策略时生效）',
 };
 
 export const messages: Record<'zh-CN' | 'en', Messages> = { 'zh-CN': zh, en };

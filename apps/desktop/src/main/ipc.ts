@@ -5,12 +5,12 @@ import { desktopDataHome } from '../backend/preferences.js';
 import { DesktopService, failure, type Result } from '../backend/service.js';
 import type { DesktopApi } from '../shared/api.js';
 
-type Selection = 'project' | 'source' | 'lock' | 'scanner';
+type Selection = 'project' | 'source' | 'lock' | 'scanner' | 'bundle';
 type Handler = (input: unknown) => Promise<Result<unknown>>;
 
 export function registerIpc(window: BrowserWindow, rendererUrl: string, service: DesktopService) {
   const selections: Record<Selection, Set<string>> = {
-    project: new Set(), source: new Set(), lock: new Set(), scanner: new Set(),
+    project: new Set(), source: new Set(), lock: new Set(), scanner: new Set(), bundle: new Set(),
   };
 
   function requireSelection(purpose: Selection, path: string) {
@@ -103,6 +103,27 @@ export function registerIpc(window: BrowserWindow, rendererUrl: string, service:
     discoverSearch: (input) => service.discoverSearch(input),
     discoverCatalog: (input) => service.discoverCatalog(input),
     discoverDescriptions: (input) => service.discoverDescriptions(input),
+    exportBundle: async (input) => {
+      const value = inputs.exportBundle.omit({ path: true }).parse(input ?? {});
+      const result = await dialog.showSaveDialog(window, {
+        defaultPath: 'workspace.skillhub.zip',
+        filters: [{ name: 'SkillHub Bundle', extensions: ['zip'] }],
+      });
+      if (result.canceled || !result.filePath) {
+        return { ok: false, error: { code: 'CANCELLED', message: 'Bundle export cancelled' } };
+      }
+      return service.exportBundle({ ...value, path: result.filePath, overwrite: true });
+    },
+    inspectBundle: async (input) => {
+      const value = inputs.inspectBundle.parse(input);
+      requireSelection('bundle', value.file);
+      return service.inspectBundle(value);
+    },
+    importBundle: async (input) => {
+      const value = inputs.importBundle.parse(input);
+      requireSelection('bundle', value.file);
+      return service.importBundle(value);
+    },
     discoverInspect: async (input) => {
       const value = inputs.discoverInspect.parse(input);
       value.source = validateSourceOrSelection(value.source);
@@ -122,10 +143,11 @@ export function registerIpc(window: BrowserWindow, rendererUrl: string, service:
       return { ok: true, data: path };
     },
     chooseFile: async (input) => {
-      const { purpose } = z.strictObject({ purpose: z.enum(['lock', 'scanner']) }).parse(input);
+      const { purpose } = z.strictObject({ purpose: z.enum(['lock', 'scanner', 'bundle']) }).parse(input);
       const result = await dialog.showOpenDialog(window, {
         properties: ['openFile'],
         ...(purpose === 'lock' ? { filters: [{ name: 'JSON', extensions: ['json'] }] } : {}),
+        ...(purpose === 'bundle' ? { filters: [{ name: 'SkillHub Bundle', extensions: ['zip'] }] } : {}),
       });
       const path = result.canceled ? null : result.filePaths[0] ?? null;
       if (path) selections[purpose].add(path);

@@ -120,12 +120,25 @@ export async function readTree(root: string): Promise<SkillTree> {
     }
   }
   await walk(root, '');
-  files.sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)));
+  return buildSkillTree(files, directories);
+}
+
+/** Build a canonical sha256-tree-v1 SkillTree from validated in-memory files. */
+export function buildSkillTree(rawFiles: readonly TreeFile[], explicitDirectories?: readonly string[]): SkillTree {
+  const files = [...rawFiles].sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)));
+  const dirSet = new Set<string>(explicitDirectories ?? []);
+  let total = 0;
   const hash = createHash('sha256');
   for (const file of files) {
+    total += file.content.length;
+    const parts = file.path.split('/');
+    for (let i = 1; i < parts.length; i++) {
+      dirSet.add(parts.slice(0, i).join('/'));
+    }
     hash.update(`${file.path}\0${file.content.length}\0`);
     hash.update(file.content);
   }
+  const directories = [...dirSet].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
   return { files, directories, digest: `sha256:${hash.digest('hex')}`, bytes: total };
 }
 

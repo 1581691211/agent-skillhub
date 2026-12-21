@@ -1,14 +1,14 @@
 import { z } from 'zod';
 import { DIGEST_PATTERN, validName } from './files.js';
 
-export const agentIds = ['codex', 'claude-code', 'gemini-cli', 'antigravity'] as const;
+export const agentIds = ['codex', 'claude-code', 'gemini-cli', 'antigravity', 'cursor'] as const;
 export const agentSchema = z.enum(agentIds);
 export type AgentId = z.infer<typeof agentSchema>;
 export const defaultAgents: AgentId[] = ['codex', 'claude-code'];
-/** Codex and Gemini share .agents/skills; Antigravity shares it in project scope and uses ~/.gemini/config/skills in user scope. */
+/** Codex, Gemini, Antigravity, and Cursor share .agents/skills in project scope; Antigravity (~/.gemini/config/skills) and Cursor (~/.cursor/skills) use dedicated directories in user scope. */
 export function physicalAgent(agent: AgentId, scope: Scope = 'project'): AgentId {
   if (agent === 'gemini-cli') return 'codex';
-  if (agent === 'antigravity' && scope === 'project') return 'codex';
+  if ((agent === 'antigravity' || agent === 'cursor') && scope === 'project') return 'codex';
   return agent;
 }
 export function physicalAgents(agents: readonly AgentId[], scope: Scope = 'project'): AgentId[] {

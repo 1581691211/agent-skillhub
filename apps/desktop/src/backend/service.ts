@@ -285,6 +285,21 @@ export class DesktopService {
       core.discoverDescriptions(options.items, { timeoutMs: options.timeoutMs }));
   }
 
+  exportBundle(input: unknown): Promise<Result<core.ExportBundleResult>> {
+    return this.operation(inputs.exportBundle, input, (context, { path, ...options }, prefs) =>
+      core.exportBundle(context, path, { ...options, ...scanOptions(prefs, options) }));
+  }
+
+  inspectBundle(input: unknown): Promise<Result<core.BundleInspectResult>> {
+    return this.operation(inputs.inspectBundle, input, (context, { file, ...options }, prefs) =>
+      core.inspectBundle(context, file, { ...options, ...scanOptions(prefs, options) }));
+  }
+
+  importBundle(input: unknown): Promise<Result<core.BundleInspectResult>> {
+    return this.operation(inputs.importBundle, input, (context, { file, ...options }, prefs) =>
+      core.importBundle(context, file, { ...options, ...scanOptions(prefs, options) }));
+  }
+
   discoverInspect(input: unknown): Promise<Result<core.InspectCandidateResult>> {
     return this.operation(inputs.discoverInspect, input, (context, { source, ...options }, prefs) =>
       core.inspectCandidateSource(context, source, {

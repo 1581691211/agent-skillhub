@@ -46,6 +46,12 @@ export {
   type CandidateReadyResult, type InspectCandidateResult, type ApplyCandidateOptions,
 } from './discovery.js';
 export { listSourceSkills, splitRepoSkillShorthand, type SourceSkillEntry, type ListedSourceSkills } from './sources.js';
+export {
+  exportBundle, inspectBundle, importBundle,
+  type BundleSkillEntry, type BundleManifest, type ExportBundleOptions, type ExportBundleResult,
+  type ImportBundleOptions, type BundleInspectResult,
+} from './bundle.js';
+export { createZipBuffer, readZipBuffer, type ZipEntryInput, type SafeZipLimits } from './zip.js';
 
 interface MutationOptions extends ScanOptions { dryRun?: boolean; adopt?: boolean }
 interface AddOptions extends MutationOptions { skill?: string; ref?: string; agents?: AgentId[]; offline?: boolean }

@@ -13,7 +13,7 @@ export type RemovePlan = Data<ReturnType<DesktopApi['removeSkill']>>;
 export type Finding = InstallPlan['findings'][number];
 export type CheckState = 'pass' | 'fail' | 'unknown';
 
-export const agents = ['codex', 'claude-code', 'gemini-cli', 'antigravity'] as const satisfies readonly AgentId[];
+export const agents = ['codex', 'claude-code', 'gemini-cli', 'antigravity', 'cursor'] as const satisfies readonly AgentId[];
 export const engines = ['builtin', 'cisco', 'both'] as const;
 export const thresholds = ['none', 'info', 'low', 'medium', 'high', 'critical'] as const;
 export const changeActions = ['install', 'replace', 'remove', 'unchanged', 'adopt'] as const;

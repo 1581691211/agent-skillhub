@@ -21,12 +21,12 @@ const definitions = getSupportedAgents();
 function relativeAgentPath(agent: AgentId, scope: Scope): string {
   const definition = definitions.find((item) => item.id === agent);
   if (!definition) throw new Error(`SDK Agent registration is missing: ${agent}`);
-  if (scope === 'user' && agent === 'antigravity') {
+  if (scope === 'user' && (agent === 'antigravity' || agent === 'cursor')) {
     if (definition.globalSkillsDir) {
       const rel = relative(homedir(), definition.globalSkillsDir);
       if (rel && !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`)) return rel;
     }
-    return join('.gemini', 'config', 'skills');
+    return agent === 'cursor' ? join('.cursor', 'skills') : join('.gemini', 'config', 'skills');
   }
   if (!definition.projectSkillsDir) throw new Error(`SDK Agent registration is missing: ${agent}`);
   return definition.projectSkillsDir;
@@ -76,6 +76,7 @@ export function agentLocations(context: Context): AgentLocation[] {
     ...physicalAgents(agentIds, context.scope).map((agent) => ({ agent, path: context.targetRoot(agent), legacy: false, visibleTo: visibleAgents(agent, context.scope) })),
     { agent: 'codex', path: join(context.root, '.codex', 'skills'), legacy: true, visibleTo: ['codex'] },
     { agent: 'gemini-cli', path: join(context.root, '.gemini', 'skills'), legacy: true, visibleTo: ['gemini-cli'] },
+    ...(context.scope === 'project' ? [{ agent: 'cursor' as const, path: join(context.root, '.cursor', 'skills'), legacy: true, visibleTo: ['cursor'] }] : []),
   ];
 }
 

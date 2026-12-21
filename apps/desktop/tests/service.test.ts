@@ -264,4 +264,24 @@ describe('Desktop service', () => {
     expect(data(await service.readSkillFile({ name: 'sample', filePath: 'SKILL.md' })).content).toContain('One v2 reviewed');
     expect(data(await service.readSkillFile({ name: 'sample-two', filePath: 'SKILL.md' })).content).toContain('Two v2 reviewed');
   });
+
+  test('supports Cursor user-scope target and offline Bundle export/inspect/import through DesktopService', async () => {
+    data(await service.addProject({ path: project }));
+    data(await service.initialize({ agents: ['codex', 'cursor'] }));
+    data(await service.addSkill({ source, agents: ['codex', 'cursor'] }));
+
+    const bundlePath = join(root, 'desktop.skillhub.zip');
+    const exported = data(await service.exportBundle({ path: bundlePath }));
+    expect(exported.written).toBe(true);
+    expect(exported.skills[0]?.name).toBe('sample');
+
+    // Switch to another empty project and import bundle offline
+    data(await service.addProject({ path: other }));
+    data(await service.switchProject({ path: other }));
+    const inspected = data(await service.inspectBundle({ file: bundlePath }));
+    expect(inspected.coverageComplete).toBe(true);
+    const imported = data(await service.importBundle({ file: bundlePath, approve: inspected.approvalToken }));
+    expect(imported.applied).toBe(true);
+    expect(data(await service.verify({ frozen: true })).ok).toBe(true);
+  });
 });

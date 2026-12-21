@@ -2,7 +2,7 @@
 import { resolve } from 'node:path';
 import { Command, CommanderError, Option } from 'commander';
 import {
-  addSkill, adoptBatch, adoptSkill, agentIds, applyCandidateInstall, applyPreset, checkUpdates, deletePreset, detectedLocations, createContext, discoverCatalog, discoverCategories, discoverSearch, driftStrategies, errorMessage, getPolicy, initialize, inspect, inspectCandidateSource, inspectDrift, listPresets, recover, removeSkill, removeUntrackedSkill, resolveDrift, restore, savePreset,
+  addSkill, adoptBatch, adoptSkill, agentIds, applyCandidateInstall, applyPreset, checkUpdates, deletePreset, detectedLocations, createContext, discoverCatalog, discoverCategories, discoverSearch, driftStrategies, errorMessage, exportBundle, getPolicy, importBundle, initialize, inspect, inspectBundle, inspectCandidateSource, inspectDrift, listPresets, recover, removeSkill, removeUntrackedSkill, resolveDrift, restore, savePreset,
   scanAdoptCandidates, scanScope, setSkillAgents, setSkillEnabled, markNameConflicts, SkillHubError, updatePolicy, verify, versions, update, rollback, audit, auditSarif, writeAuditReport, importVercelLock,
   type AgentId, type BatchAdoptSelection, type Change, type CheckUpdatesOptions, type DiscoverCategory, type DriftStrategy, type LifecycleOptions, type Policy, type Scope, type UpdateOptions, type RollbackOptions, type ScanOptions, type ImportOptions, type AdoptOptions, type SyncAgentsOptions, type RemoveUntrackedOptions, type ResolveDriftOptions, type VerifyOptions,
 } from '@skillhub/core';
@@ -757,6 +757,93 @@ scanOptions(discoverCmd.command('install <source>').description('Install a revie
     });
     if (!installed.coverageComplete) process.exitCode = 1;
     else if (installed.policyFailed) process.exitCode = 2;
+  });
+
+const bundleCmd = program.command('bundle').description('Export, inspect, and offline-import portable .skillhub.zip bundles');
+
+scanOptions(bundleCmd.command('export <file>').description('Export locked Skills and SHA-256 content trees into a portable .skillhub.zip archive'))
+  .option('--select <names>', 'Comma-separated subset of locked Skill names to export')
+  .option('--no-policy', 'Do not include repository policy in the bundle')
+  .option('--no-presets', 'Do not include saved presets in the bundle')
+  .option('--overwrite', 'Overwrite an existing bundle file')
+  .option('--dry-run', 'Scan and preview bundle contents without writing the archive')
+  .action(async (file: string, options: ScanOptions & { select?: string; policy?: boolean; presets?: boolean; overwrite?: boolean; dryRun?: boolean }) => {
+    const context = await createContext(globalOptions().cwd, scope());
+    const outputPath = resolve(context.cwd, file);
+    const names = options.select ? options.select.split(',').map((item) => item.trim()).filter(Boolean) : undefined;
+    const result = await exportBundle(context, outputPath, {
+      ...options,
+      ...(names && { names }),
+      includePolicy: options.policy !== false,
+      includePresets: options.presets !== false,
+    });
+    output(result, (data) => {
+      console.log(`${data.written ? 'Exported' : 'Export preview'} ${data.skills.length} Skill(s) -> ${data.outputPath} (${data.bytes} bytes)`);
+      for (const item of data.skills) {
+        const flags = [item.originKind, item.enabled ? 'enabled' : 'disabled', ...(item.secretFindingsCount ? [`${item.secretFindingsCount} secret finding(s)`] : [])];
+        console.log(`  ${item.name} (${item.digest.slice(0, 19)}...) [${flags.join(', ')}]`);
+      }
+      renderFindings(data.findings);
+    });
+    if (!result.coverageComplete) process.exitCode = 1;
+  });
+
+scanOptions(bundleCmd.command('inspect <file>').description('Verify and security-preview a .skillhub.zip bundle without writing'))
+  .option('--select <names>', 'Comma-separated subset of bundle Skills to preview')
+  .option('--agent <agents>', 'Override target Agents')
+  .option('--adopt', 'Adopt matching existing unmanaged directories')
+  .option('--apply-policy', 'Preview applying bundle policy when target workspace has no policy')
+  .action(async (file: string, options: ScanOptions & { select?: string; agent?: string; adopt?: boolean; applyPolicy?: boolean }) => {
+    const context = await createContext(globalOptions().cwd, scope());
+    const bundlePath = resolve(context.cwd, file);
+    const names = options.select ? options.select.split(',').map((item) => item.trim()).filter(Boolean) : undefined;
+    const result = await inspectBundle(context, bundlePath, {
+      ...options,
+      ...(names && { names }),
+      agents: agents(options.agent),
+      applyBundlePolicy: Boolean(options.applyPolicy),
+    });
+    output(result, (data) => {
+      console.log(`Bundle: ${data.bundlePath} (v${data.formatVersion}, ${data.skills.length} Skill(s), coverage ${data.coverageComplete ? 'complete' : 'incomplete'})`);
+      for (const item of data.skills) {
+        console.log(`  ${item.skill.name} [${item.originKind}] (${item.skill.digest.slice(0, 19)}...) -> ${item.skill.agents.join(', ')}`);
+        renderFindings(item.findings);
+      }
+      for (const msg of data.conflicts) console.log(`  Conflict: ${msg}`);
+      for (const violation of data.policyViolations) console.log(`  Policy violation: ${violation}`);
+      renderChanges(data.changes);
+      console.log(`  Approval token: ${data.approvalToken}`);
+    });
+    if (!result.coverageComplete) process.exitCode = 1;
+    else if (result.policyFailed) process.exitCode = 2;
+  });
+
+scanOptions(bundleCmd.command('import <file>').description('Offline-import a verified .skillhub.zip bundle via one atomic WAL transaction'))
+  .option('--select <names>', 'Comma-separated subset of bundle Skills to import')
+  .option('--agent <agents>', 'Override target Agents')
+  .option('--adopt', 'Adopt matching existing unmanaged directories')
+  .option('--apply-policy', 'Apply bundle policy if the target workspace has no active policy')
+  .option('--approve <token>', 'Approval token returned by `bundle inspect`')
+  .option('--dry-run', 'Preview without writing lockfile or deploying')
+  .action(async (file: string, options: ScanOptions & { select?: string; agent?: string; adopt?: boolean; applyPolicy?: boolean; approve?: string; dryRun?: boolean }) => {
+    const context = await createContext(globalOptions().cwd, scope());
+    const bundlePath = resolve(context.cwd, file);
+    const names = options.select ? options.select.split(',').map((item) => item.trim()).filter(Boolean) : undefined;
+    const result = await importBundle(context, bundlePath, {
+      ...options,
+      ...(names && { names }),
+      agents: agents(options.agent),
+      applyBundlePolicy: Boolean(options.applyPolicy),
+    });
+    output(result, (data) => {
+      console.log(`${data.applied ? 'Imported bundle' : 'Bundle import preview'} (${data.skills.length} Skill(s))`);
+      for (const item of data.skills) renderFindings(item.findings);
+      for (const violation of data.policyViolations) console.log(`  Policy violation: ${violation}`);
+      renderChanges(data.changes);
+      console.log(`  Approval token: ${data.approvalToken}`);
+    });
+    if (!result.coverageComplete) process.exitCode = 1;
+    else if (result.policyFailed) process.exitCode = 2;
   });
 
 try { await program.parseAsync(process.argv); }
