@@ -34,6 +34,7 @@ export const inputs = {
     agents: agents.optional(), offline: z.boolean().optional() }),
   restore: z.strictObject({ ...mutation, offline: z.boolean().optional() }),
   removeSkill: z.strictObject({ name, dryRun: z.boolean().optional() }),
+  removeUntrackedSkill: z.strictObject({ name, agent: agent.optional(), legacy: z.boolean().optional(), dryRun: z.boolean().optional(), backup: z.boolean().optional() }),
   verify: z.strictObject({ ...scan, frozen: z.boolean().optional() }),
   recover: noInput,
   importVercelLock: z.strictObject({ ...mutation, file: absolutePath.optional(), agents: agents.optional() }),

@@ -1,9 +1,12 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, rm } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { exceedsThreshold, SCANNER_VERSION } from '@skillhub/scanner';
 import { auditTree, type ScanOptions } from './audit.js';
 import { type Context } from './context.js';
 import { planDeployment } from './deployment.js';
 import { conflict, SkillHubError } from './errors.js';
-import { assertSafeDirectory, readTree, validateName } from './files.js';
+import { assertSafeDirectory, readTree, statOrNone, validateName, writeTree } from './files.js';
 import { recordVersion } from './history.js';
 import { scanScope } from './inventory.js';
 import { readProject, serializeProject } from './metadata.js';
@@ -123,6 +126,69 @@ export async function setSkillAgents(context: Context, name: string, targetAgent
       scannerVersion: SCANNER_VERSION,
       findings: scan.findings,
       audit: scan,
+    };
+  });
+}
+
+export interface RemoveUntrackedOptions {
+  agent?: AgentId;
+  legacy?: boolean;
+  dryRun?: boolean;
+  backup?: boolean;
+}
+
+/** Safely remove an untracked Skill directory inside a managed Agent root, with optional verified backup (on by default). */
+export async function removeUntrackedSkill(context: Context, name: string, options: RemoveUntrackedOptions = {}) {
+  validateName(name);
+  const backup = options.backup !== false;
+  return execute(context, options.dryRun, async () => {
+    const project = await readProject(context);
+    const inventory = await scanScope(context, false);
+    const matching = inventory.items.filter((item) => item.name === name && (
+      !options.agent || (item.agent === options.agent && item.legacy === Boolean(options.legacy))
+    ));
+    const candidates = matching.filter((item) => item.status === 'untracked');
+    if (!candidates.length) {
+      const link = matching.find((item) => item.status === 'external-link');
+      if (link) conflict(`Refusing to delete symbolic link directory: ${link.path}`);
+      if (project.lock.skills.some((entry) => entry.name === name)) {
+        throw new SkillHubError(`Skill ${name} is locked; use standard remove instead of --untracked`);
+      }
+      throw new SkillHubError(`Untracked Skill was not found: ${name}`);
+    }
+    if (candidates.length > 1) {
+      conflict(`Multiple untracked copies of ${name} exist; specify --agent to choose which directory to delete`);
+    }
+    const target = candidates[0]!;
+    await assertSafeDirectory(context.root, target.path);
+    const info = await statOrNone(target.path);
+    if (!info?.isDirectory() || info.isSymbolicLink()) conflict(`Target is not a regular Skill directory: ${target.path}`);
+    const tree = await readTree(target.path);
+
+    let backupPath: string | null = null;
+    if (!options.dryRun) {
+      if (backup) {
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+        backupPath = join(context.dataHome, 'backups', `removed-${name}-${stamp}-${randomUUID().slice(0, 8)}`);
+        await mkdir(dirname(backupPath), { recursive: true });
+        await writeTree(backupPath, tree);
+        const verified = await readTree(backupPath);
+        if (verified.digest !== tree.digest) conflict(`Backup verification failed before deletion: ${backupPath}`);
+      }
+      await rm(target.path, { recursive: true });
+    }
+    return {
+      name,
+      agent: target.agent,
+      legacy: target.legacy,
+      path: target.path,
+      digest: tree.digest,
+      bytes: tree.bytes,
+      filesCount: tree.files.length,
+      backup,
+      backupPath,
+      dryRun: !!options.dryRun,
+      removed: !options.dryRun,
     };
   });
 }

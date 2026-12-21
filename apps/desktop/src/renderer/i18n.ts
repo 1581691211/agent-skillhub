@@ -124,6 +124,8 @@ const en = {
   frozenVerify: 'Frozen CI gate (--frozen)', policyViolations: 'Policy violations',
   checkUpdates: 'Check All Updates', updatesAvailable: 'Update available', upToDate: 'Up to date', skippedOffline: 'Skipped (offline)',
   riskHighlights: 'Risk highlights',
+  deleteUntracked: 'Delete Untracked Directory', deleteUntrackedConfirm: 'Permanently delete this untracked Skill directory?',
+  backupBeforeDelete: 'Back up to <SKILLHUB_HOME>/backups/ before deleting', confirmDelete: 'Confirm Delete',
 } as const;
 
 export type Messages = Record<keyof typeof en, string>;
@@ -254,6 +256,8 @@ const zh: Messages = {
   frozenVerify: '冻结校验 (--frozen)', policyViolations: '策略违规',
   checkUpdates: '检查全部更新', updatesAvailable: '有可用更新', upToDate: '已是最新', skippedOffline: '已跳过（离线）',
   riskHighlights: '风险热点提示',
+  deleteUntracked: '删除未跟踪目录', deleteUntrackedConfirm: '确定要删除以下未跟踪的本地技能目录吗？',
+  backupBeforeDelete: '删除前自动备份至 <SKILLHUB_HOME>/backups/', confirmDelete: '确认删除',
 };
 
 export const messages: Record<'zh-CN' | 'en', Messages> = { 'zh-CN': zh, en };

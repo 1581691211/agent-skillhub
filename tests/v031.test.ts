@@ -82,6 +82,18 @@ describe('SkillHub v0.3.1 — adopt & cross-Agent sync', () => {
     expect(run(['--scope', 'user', 'adopt', 'ambig'], 3).error).toMatch(/different contents/i);
     const chosen = run(['--scope', 'user', 'adopt', 'ambig', '--from', 'antigravity', '--agent', 'antigravity']);
     expect(chosen.applied).toBe(true);
+
+    // Safe deletion of untracked Skill with dry-run preview & automatic verified backup
+    const unused = await makeSkill(join(userHome, '.gemini', 'config', 'skills', 'old-unused'), 'old-unused', 'Unused local skill');
+    const delPreview = run(['--scope', 'user', 'remove', 'old-unused', '--untracked', '--dry-run']);
+    expect(delPreview.removed).toBe(false);
+    expect(delPreview.filesCount).toBe(1);
+    expect(await exists(unused)).toBe(true);
+    const deleted = run(['--scope', 'user', 'remove', 'old-unused', '--untracked']);
+    expect(deleted.removed).toBe(true);
+    expect(deleted.backupPath).toBeTruthy();
+    expect(await exists(unused)).toBe(false);
+    expect(await readFile(join(deleted.backupPath, 'SKILL.md'), 'utf8')).toBe(skillText('old-unused', 'Unused local skill'));
   });
 });
 

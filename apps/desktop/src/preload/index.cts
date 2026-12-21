@@ -19,6 +19,7 @@ const api: DesktopApi = {
   addSkill: (input) => ipcRenderer.invoke('skillhub:addSkill', input),
   restore: (input) => ipcRenderer.invoke('skillhub:restore', input),
   removeSkill: (input) => ipcRenderer.invoke('skillhub:removeSkill', input),
+  removeUntrackedSkill: (input) => ipcRenderer.invoke('skillhub:removeUntrackedSkill', input),
   verify: (input) => ipcRenderer.invoke('skillhub:verify', input),
   recover: (input) => ipcRenderer.invoke('skillhub:recover', input),
   importVercelLock: (input) => ipcRenderer.invoke('skillhub:importVercelLock', input),

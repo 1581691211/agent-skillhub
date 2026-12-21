@@ -152,5 +152,16 @@ describe('Desktop service', () => {
     // Policy + checkUpdates
     expect(data(await service.updatePolicy({ policy: { maxSeverity: 'high', requireReview: true } })).policy.requireReview).toBe(true);
     expect(data(await service.checkUpdates({ offline: true })).checked).toBe(1);
+
+    // Safe deletion of untracked Skill with automatic backup
+    const unusedDir = join(project, '.agents', 'skills', 'unused-one');
+    await mkdir(unusedDir, { recursive: true });
+    await writeFile(join(unusedDir, 'SKILL.md'), '---\nname: unused-one\ndescription: Unused\n---\nUnused body\n');
+    const delPreview = data(await service.removeUntrackedSkill({ name: 'unused-one', agent: 'codex', dryRun: true }));
+    expect(delPreview.removed).toBe(false);
+    const delApplied = data(await service.removeUntrackedSkill({ name: 'unused-one', agent: 'codex', dryRun: false, backup: true }));
+    expect(delApplied.removed).toBe(true);
+    expect(delApplied.backupPath).toBeTruthy();
+    expect(await readFile(join(delApplied.backupPath!, 'SKILL.md'), 'utf8')).toContain('Unused body');
   });
 });

@@ -2,9 +2,9 @@
 import { resolve } from 'node:path';
 import { Command, CommanderError, Option } from 'commander';
 import {
-  addSkill, adoptSkill, agentIds, applyPreset, checkUpdates, deletePreset, detectedLocations, createContext, driftStrategies, errorMessage, getPolicy, initialize, inspect, inspectDrift, listPresets, recover, removeSkill, resolveDrift, restore, savePreset,
+  addSkill, adoptSkill, agentIds, applyPreset, checkUpdates, deletePreset, detectedLocations, createContext, driftStrategies, errorMessage, getPolicy, initialize, inspect, inspectDrift, listPresets, recover, removeSkill, removeUntrackedSkill, resolveDrift, restore, savePreset,
   scanScope, setSkillAgents, setSkillEnabled, markNameConflicts, SkillHubError, updatePolicy, verify, versions, update, rollback, audit, auditSarif, writeAuditReport, importVercelLock,
-  type AgentId, type Change, type CheckUpdatesOptions, type DriftStrategy, type LifecycleOptions, type Policy, type Scope, type UpdateOptions, type RollbackOptions, type ScanOptions, type ImportOptions, type AdoptOptions, type SyncAgentsOptions, type ResolveDriftOptions, type VerifyOptions,
+  type AgentId, type Change, type CheckUpdatesOptions, type DriftStrategy, type LifecycleOptions, type Policy, type Scope, type UpdateOptions, type RollbackOptions, type ScanOptions, type ImportOptions, type AdoptOptions, type SyncAgentsOptions, type RemoveUntrackedOptions, type ResolveDriftOptions, type VerifyOptions,
 } from '@skillhub/core';
 
 type GlobalOptions = { cwd: string; scope?: Scope | 'all'; json?: boolean };
@@ -156,10 +156,25 @@ scanOptions(program.command('verify').description('Verify the lockfile, actual d
     if (!result.ok) process.exitCode = !result.coverageComplete ? 1 : result.issues.length ? 3 : 2;
   });
 
-program.command('remove <name>').description('Remove a Skill and its owned deployments')
+program.command('remove <name>').description('Remove an owned Skill, or an untracked directory explicitly with --untracked')
   .option('--dry-run', 'Preview without modifying files')
-  .action(async (name: string, options: { dryRun?: boolean }) => {
-    const result = await removeSkill(await createContext(globalOptions().cwd, scope()), name, !!options.dryRun);
+  .option('--untracked', 'Explicitly delete an untracked Skill directory inside a managed Agent root')
+  .option('--agent <agent>', 'Target Agent when deleting an untracked copy')
+  .option('--legacy', 'Target a read-only legacy directory when using --untracked')
+  .option('--no-backup', 'Skip automatic backup when deleting an untracked directory')
+  .action(async (name: string, options: RemoveUntrackedOptions & { untracked?: boolean; agent?: string }) => {
+    const context = await createContext(globalOptions().cwd, scope());
+    if (options.untracked) {
+      const fromAgent = options.agent ? agents(options.agent)?.[0] : undefined;
+      const result = await removeUntrackedSkill(context, name, {
+        agent: fromAgent, legacy: !!options.legacy, dryRun: !!options.dryRun, backup: options.backup,
+      });
+      output(result, (data) => {
+        console.log(`${data.dryRun ? 'Would delete untracked' : 'Deleted untracked'} ${data.name} (${data.path})${data.backupPath ? ` — backup: ${data.backupPath}` : ''}`);
+      });
+      return;
+    }
+    const result = await removeSkill(context, name, !!options.dryRun);
     output(result, (data) => { console.log(`${data.dryRun ? 'Removal plan' : 'Removed'} ${data.name}`); renderChanges(data.changes); });
   });
 

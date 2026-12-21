@@ -135,6 +135,11 @@ export class DesktopService {
     return this.operation(inputs.removeSkill, input, (context, value) => core.removeSkill(context, value.name, value.dryRun));
   }
 
+  removeUntrackedSkill(input: unknown) {
+    return this.operation(inputs.removeUntrackedSkill, input, (context, { name, ...options }) =>
+      core.removeUntrackedSkill(context, name, options));
+  }
+
   verify(input: unknown = {}) {
     return this.operation(inputs.verify, input, (context, value, prefs) =>
       core.verify(context, { ...scanOptions(prefs, value), frozen: value.frozen }));

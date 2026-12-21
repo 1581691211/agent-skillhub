@@ -23,7 +23,7 @@ export { SkillHubError, errorMessage } from './errors.js';
 export { scanScope, markNameConflicts } from './inventory.js';
 export { agentIds, policySchema, severityThresholdSchema, type AgentId, type Scope, type Policy, type RiskThreshold } from './model.js';
 export type { Change } from './deployment.js';
-export { adoptSkill, setSkillAgents, type AdoptOptions, type SyncAgentsOptions } from './manage.js';
+export { adoptSkill, setSkillAgents, removeUntrackedSkill, type AdoptOptions, type SyncAgentsOptions, type RemoveUntrackedOptions } from './manage.js';
 export { driftStrategies, inspectDrift, resolveDrift, type DriftStrategy, type InspectDriftOptions, type ResolveDriftOptions } from './drift.js';
 export { setSkillEnabled, listPresets, savePreset, deletePreset, applyPreset, type LifecycleOptions } from './lifecycle.js';
 export { versions } from './history.js';

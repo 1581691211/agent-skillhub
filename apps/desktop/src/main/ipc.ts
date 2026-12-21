@@ -55,6 +55,7 @@ export function registerIpc(window: BrowserWindow, rendererUrl: string, service:
     },
     restore: (input) => service.restore(input),
     removeSkill: (input) => service.removeSkill(input),
+    removeUntrackedSkill: (input) => service.removeUntrackedSkill(input),
     verify: (input) => service.verify(input),
     recover: (input) => service.recover(input),
     importVercelLock: async (input) => {
