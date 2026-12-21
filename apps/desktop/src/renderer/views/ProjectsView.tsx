@@ -3,6 +3,7 @@ import type { AgentId, Change } from '@skillhub/core';
 import type { Preferences } from '../../backend/preferences.js';
 import type { Result } from '../../backend/service.js';
 import { CopyValue, middleEllipsis } from '../components/CopyValue.js';
+import { ProjectGovernance } from '../components/ProjectGovernance.js';
 import type { Messages } from '../i18n.js';
 import type { ProjectSummary } from './libraryModel.js';
 import {
@@ -168,6 +169,7 @@ export function ProjectsView({ preferences, t, busy, setBusy, change, chooseProj
   const [notice, setNotice] = useState<keyof Messages | null>(null);
   const [transaction, setTransaction] = useState<Transaction | null>(null);
   const [verify, setVerify] = useState<VerifyResult | null>(null);
+  const [frozenVerify, setFrozenVerify] = useState(false);
   const [failOn, setFailOn] = useState(preferences.defaultFailOn);
   const available = preferences.scope === 'user' || Boolean(preferences.activeProjectPath);
   const refresh = () => { setLoading(true); setRevision(value => value + 1); setVerify(null); };
@@ -283,7 +285,8 @@ export function ProjectsView({ preferences, t, busy, setBusy, change, chooseProj
             {summary.warnings.length > 0 && <div className="notice"><strong>{t.warnings}</strong><ul>{summary.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></div>}
             <div className="project-actions">
               <button disabled={disabled || summary.initialized} onClick={() => setTransaction({ kind: 'initialize', agents: summary.manifest.agents })}>{t.initialize}</button>
-              <button disabled={busy || loading} onClick={() => { setVerify(null); void run(() => window.skillhub.verify({ failOn }), setVerify); }}>{t.verify}</button>
+              <button disabled={busy || loading} onClick={() => { setVerify(null); void run(() => window.skillhub.verify({ failOn, frozen: frozenVerify }), setVerify); }}>{t.verify}</button>
+              <label className="check-label"><input type="checkbox" disabled={busy || loading} checked={frozenVerify} onChange={event => { setFrozenVerify(event.target.checked); setVerify(null); }} />{t.frozenVerify}</label>
               <button disabled={disabled || !summary.initialized} onClick={() => setTransaction({ kind: 'restore', options: { offline: false, adopt: false } })}>{t.restore}</button>
               <button disabled={disabled || preferences.scope !== 'project'} title={preferences.scope === 'user' ? t.importProjectOnly : undefined}
                 onClick={() => void run(async () => {
@@ -297,15 +300,23 @@ export function ProjectsView({ preferences, t, busy, setBusy, change, chooseProj
             <div className="project-actions"><strong>{t.verify}</strong><StateBadge state={verifyState(verify)} t={t} /></div>
             {verify && <><p className="meta muted">{t.checkedSkills} <span className="mono">{verify.checked}</span> · {t.scanner} {verify.scannerVersion}</p>
               {verify.issues.length > 0 && <div className="notice"><strong>{t.issues}</strong><ul>{verify.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul></div>}
+              {verify.policyViolations.length > 0 && <div className="notice"><strong>{t.policyViolations}</strong><ul>{verify.policyViolations.map((v, index) => <li key={index}>{v}</li>)}</ul></div>}
               <Findings findings={verify.findings} t={t} /></>}
           </section>
           <section className="inspector-section">
             <div className="section-heading"><h2>{t.lockedSkills}</h2><span className="mono muted">{summary.lock.skills.length}</span></div>
             <div className="location-list">{!summary.lock.skills.length && <p className="muted">{t.noLockedSkills}</p>}
               {summary.lock.skills.map(skill => <div className="location" key={skill.name}>
-                <div className="location-heading"><strong>{skill.name}</strong><button className="uninstall-button" disabled={disabled}
-                  onClick={() => void run(() => window.skillhub.removeSkill({ name: skill.name, dryRun: true }),
-                    plan => setTransaction({ kind: 'uninstall', name: skill.name, plan }))}>{t.uninstall}</button></div>
+                <div className="location-heading"><strong>{skill.name}</strong>{skill.enabled === false && <span className="chip">{t.disabled}</span>}
+                  <div className="project-actions">
+                    <button disabled={disabled} onClick={() => void run(() => window.skillhub.setSkillEnabled({ name: skill.name, enabled: skill.enabled === false, offline: true, dryRun: false }), () => setNotice('operationComplete'), true)}>
+                      {skill.enabled === false ? t.enableSkill : t.disableSkill}
+                    </button>
+                    <button className="uninstall-button" disabled={disabled}
+                      onClick={() => void run(() => window.skillhub.removeSkill({ name: skill.name, dryRun: true }),
+                        plan => setTransaction({ kind: 'uninstall', name: skill.name, plan }))}>{t.uninstall}</button>
+                  </div>
+                </div>
                 <div className="project-actions"><span className="chip">{t[skill.source.kind]}</span>
                   <CopyValue value={skill.source.kind === 'github' ? skill.source.repo : skill.source.path} t={t} /></div>
                 <div className="chips">{skill.agents.map(agent => <span key={agent} className="chip agent-chip">{agent}</span>)}</div>
@@ -316,6 +327,8 @@ export function ProjectsView({ preferences, t, busy, setBusy, change, chooseProj
           <InstallWizard summary={summary} prefs={preferences} state={install} setState={setInstall} t={t} disabled={disabled}
             preview={previewInstall} apply={applyInstall} choose={() => void run(() => window.skillhub.chooseDirectory({ purpose: 'source' }),
               folder => { if (folder) setInstall(state => editInstall(state, { folder })); })} />
+          {summary.initialized && <ProjectGovernance key={revision} summary={summary} t={t} disabled={disabled}
+            onChanged={() => { setNotice('operationComplete'); refresh(); }} onError={msg => setError(msg)} />}
         </>}
       </div>
       {transaction && <Confirmation title={transaction.kind === 'import' ? t.importLock : t[transaction.kind]} busy={busy} close={() => setTransaction(null)} t={t}>

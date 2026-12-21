@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Messages } from '../i18n.js';
 import { CopyValue, middleEllipsis } from '../components/CopyValue.js';
 import { SafeMarkdown } from '../components/SafeMarkdown.js';
+import { SkillActions } from '../components/SkillActions.js';
 import { findingState, type InventoryItem, type SkillInspection, type SkillFile } from './libraryModel.js';
 
 type FileSource = { id: string; label: string; files: string[]; location?: InventoryItem };
@@ -149,7 +150,7 @@ function FileBrowser({ skill, t }: { skill: SkillInspection; t: Messages }) {
   </section>;
 }
 
-export function SkillDetail({ name, revision, t }: { name: string | null; revision: number; t: Messages }) {
+export function SkillDetail({ name, revision, t, onMutated }: { name: string | null; revision: number; t: Messages; onMutated?: () => void }) {
   const [skill, setSkill] = useState<SkillInspection | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
@@ -189,6 +190,7 @@ export function SkillDetail({ name, revision, t }: { name: string | null; revisi
               {metadata?.compatibility && <><dt>{t.compatibility}</dt><dd>{metadata.compatibility}</dd></>}
             </dl>
           </section>
+          <SkillActions key={skill.name + ':' + revision + ':' + retry} skill={skill} t={t} onMutated={() => { setRetry(value => value + 1); onMutated?.(); }} />
           <section className="inspector-section">
             <div className="section-heading"><h3>{t.locations}</h3><span className="mono muted">{skill.locations.length}</span></div>
             <div className="location-list">{skill.locations.map(location => <div className="location" key={location.path}>

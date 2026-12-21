@@ -74,6 +74,14 @@ The desktop app provides **Library & Detail**, **Projects**, **Review**, **Audit
 | `rollback <name>` | Apply an earlier recorded version; `--to` accepts an ID, full digest or commit |
 | `audit [name]` | Scan deployed Skills with builtin, Cisco or both engines; JSON and SARIF output |
 | `import-lock [file]` | Migrate a verified Vercel v2 GitHub project lockfile |
+| `adopt <name>` | Register an existing untracked Skill in-place into lockfile/cache and optionally sync to other Agents |
+| `sync <name>` | Transactionally update target Agents for a locked Skill |
+| `resolve <name>` | Inspect drift diff/risk or resolve via WAL (`keep-local`, `restore-locked`, `fork-backup`) |
+| `disable` / `enable <name>` | Non-destructively quarantine or re-enable a locked Skill without deleting lock/history |
+| `preset list\|save\|apply\|delete` | Save and atomically switch lockable Skill presets |
+| `policy show\|set` | Configure repository Policy-as-Code (`maxSeverity`, `allowedSources`, `allowedRepos`, `requireReview`, `requireCompleteAudit`) |
+| `verify --frozen` | Strict CI gate failing on drift, untracked Skills, policy violations or incomplete audit |
+| `check-updates` | Read-only check across all locked Skills for upstream/local changes and risk highlights |
 
 Global options are `--cwd`, `--scope project|user|all`, and `--json`. `scan` and `agents` default to both scopes; other commands default to the project. `--scope all` works with `scan`, `agents` and `list`. Mutating deployment commands support `--dry-run`, and install/restore/update/rollback/import support `--adopt` for identical pre-existing content. The security scanner reports rule, severity, applicable file and line. `add`, `restore`, `update`, `rollback`, `import-lock`, `audit` and `verify` accept an explicit `--fail-on high` threshold.
 

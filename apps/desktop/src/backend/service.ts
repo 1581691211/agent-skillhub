@@ -136,7 +136,8 @@ export class DesktopService {
   }
 
   verify(input: unknown = {}) {
-    return this.operation(inputs.verify, input, (context, value, prefs) => core.verify(context, value.failOn ?? prefs.defaultFailOn));
+    return this.operation(inputs.verify, input, (context, value, prefs) =>
+      core.verify(context, { ...scanOptions(prefs, value), frozen: value.frozen }));
   }
 
   recover(input: unknown = {}) {
@@ -146,6 +147,60 @@ export class DesktopService {
   importVercelLock(input: unknown = {}): Promise<Result<Awaited<ReturnType<typeof core.importVercelLock>>>> {
     return this.operation(inputs.importVercelLock, input, (context, { file, ...options }, prefs) =>
       core.importVercelLock(context, file, { ...options, ...scanOptions(prefs, options) }));
+  }
+
+  adoptSkill(input: unknown): Promise<Result<Awaited<ReturnType<typeof core.adoptSkill>>>> {
+    return this.operation(inputs.adoptSkill, input, (context, { name, ...options }, prefs) =>
+      core.adoptSkill(context, name, { ...options, ...scanOptions(prefs, options) }));
+  }
+
+  setSkillAgents(input: unknown): Promise<Result<Awaited<ReturnType<typeof core.setSkillAgents>>>> {
+    return this.operation(inputs.setSkillAgents, input, (context, { name, agents: targetAgents, ...options }, prefs) =>
+      core.setSkillAgents(context, name, targetAgents, { ...options, ...scanOptions(prefs, options) }));
+  }
+
+  inspectDrift(input: unknown): Promise<Result<Awaited<ReturnType<typeof core.inspectDrift>>>> {
+    return this.operation(inputs.inspectDrift, input, (context, { name, ...options }, prefs) =>
+      core.inspectDrift(context, name, { ...options, ...scanOptions(prefs, options) }));
+  }
+
+  resolveDrift(input: unknown): Promise<Result<Awaited<ReturnType<typeof core.resolveDrift>>>> {
+    return this.operation(inputs.resolveDrift, input, (context, { name, strategy, ...options }, prefs) =>
+      core.resolveDrift(context, name, strategy, { ...options, ...scanOptions(prefs, options) }));
+  }
+
+  setSkillEnabled(input: unknown): Promise<Result<Awaited<ReturnType<typeof core.setSkillEnabled>>>> {
+    return this.operation(inputs.setSkillEnabled, input, (context, { name, enabled, ...options }, prefs) =>
+      core.setSkillEnabled(context, name, enabled, { ...options, ...scanOptions(prefs, options) }));
+  }
+
+  listPresets(input: unknown = {}) {
+    return this.operation(inputs.listPresets, input, (context) => core.listPresets(context));
+  }
+
+  savePreset(input: unknown) {
+    return this.operation(inputs.savePreset, input, (context, { name, skills, dryRun }) =>
+      core.savePreset(context, name, skills, { dryRun }));
+  }
+
+  deletePreset(input: unknown) {
+    return this.operation(inputs.deletePreset, input, (context, { name, dryRun }) =>
+      core.deletePreset(context, name, { dryRun }));
+  }
+
+  applyPreset(input: unknown): Promise<Result<Awaited<ReturnType<typeof core.applyPreset>>>> {
+    return this.operation(inputs.applyPreset, input, (context, { name, ...options }, prefs) =>
+      core.applyPreset(context, name, { ...options, ...scanOptions(prefs, options) }));
+  }
+
+  updatePolicy(input: unknown) {
+    return this.operation(inputs.updatePolicy, input, (context, { policy, dryRun }) =>
+      core.updatePolicy(context, policy, { dryRun }));
+  }
+
+  checkUpdates(input: unknown = {}): Promise<Result<Awaited<ReturnType<typeof core.checkUpdates>>>> {
+    return this.operation(inputs.checkUpdates, input, (context, options, prefs) =>
+      core.checkUpdates(context, { ...options, ...scanOptions(prefs, options) }));
   }
 
   versions(input: unknown = {}) {

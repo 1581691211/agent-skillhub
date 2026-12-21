@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { scanBuiltin, scanCisco, exceedsThreshold, type EngineResult, type EngineSelection, type Finding, type Severity } from '@skillhub/scanner';
+import { type FileChange } from './diff.js';
 import { type Context } from './context.js';
 import { errorMessage, SkillHubError } from './errors.js';
 import { assertSafeDirectory, portablePath, readTree, validateName, writeTree, type SkillTree } from './files.js';
@@ -48,6 +49,44 @@ export function compareFindings(before: Finding[], after: Finding[]): RiskDelta 
   return { introduced, resolved: [...remaining.values()].flat(), retained };
 }
 
+export interface RiskHighlight {
+  kind: 'script-added' | 'network-risk' | 'shell-risk' | 'secret-risk' | 'hook-change';
+  label: string;
+  detail: string;
+}
+
+const scriptExtension = /\.(?:sh|bash|zsh|ps1|psm1|bat|cmd|py|js|mjs|cjs|ts|rb|pl|exe)$/i;
+const hookPath = /(?:^|\/)(?:hooks?|pre-commit|post-install|\.claude|\.codex|\.gemini)(?:\/|\.|$)/i;
+
+export function summarizeRiskHighlights(files: readonly FileChange[], risk: RiskDelta): RiskHighlight[] {
+  const highlights: RiskHighlight[] = [];
+  for (const file of files) {
+    if (file.status === 'added' && scriptExtension.test(file.path)) {
+      highlights.push({ kind: 'script-added', label: 'New script file', detail: file.path });
+    }
+    if ((file.status === 'added' || file.status === 'modified') && hookPath.test(file.path)) {
+      highlights.push({ kind: 'hook-change', label: 'Hook/config file changed', detail: file.path });
+    }
+  }
+  for (const finding of risk.introduced) {
+    const text = `${finding.rule} ${finding.message}`.toLowerCase();
+    if (/secret|token|key|credential|password/.test(text)) {
+      highlights.push({ kind: 'secret-risk', label: 'New secret/credential finding', detail: `${finding.rule}${finding.file ? ` (${finding.file})` : ''}` });
+    } else if (/curl|wget|fetch|http|network|exfil|remote|download/.test(text)) {
+      highlights.push({ kind: 'network-risk', label: 'New network/download finding', detail: `${finding.rule}${finding.file ? ` (${finding.file})` : ''}` });
+    } else if (/exec|shell|command|eval|script|spawn|rm\b|chmod/.test(text)) {
+      highlights.push({ kind: 'shell-risk', label: 'New command/execution finding', detail: `${finding.rule}${finding.file ? ` (${finding.file})` : ''}` });
+    }
+  }
+  const seen = new Set<string>();
+  return highlights.filter((item) => {
+    const key = `${item.kind}:${item.detail}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 interface AuditSubject {
   name: string;
   agent: string;
@@ -63,7 +102,7 @@ export async function audit(context: Context, name?: string, options: ScanOption
   const inventory = await scanScope(context);
   const subjects: AuditSubject[] = [];
   const reports = new Map<string, TreeAudit>();
-  for (const item of inventory.items.filter((entry) => !name || entry.name === name)) {
+  for (const item of inventory.items.filter((entry) => (!name || entry.name === name) && entry.status !== 'disabled')) {
     const subject: AuditSubject = { name: item.name, agent: item.agent, path: item.path, status: item.status, digest: item.digest, expectedDigest: item.expectedDigest };
     if (!item.digest) subject.issue = item.issue ?? `Skill content is ${item.status}`;
     else {

@@ -26,7 +26,7 @@ export async function readProject(context: Context): Promise<ProjectData> {
     if (manifest.skills.length !== lock.skills.length) conflict('Manifest and lockfile have different Skill sets.');
     for (const entry of manifest.skills) {
       const locked = lock.skills.find((skill) => skill.name === entry.name);
-      if (!locked || !isDeepStrictEqual(entry.source, locked.source) || !isDeepStrictEqual(entry.agents, locked.agents)) conflict(`Manifest and lockfile disagree for ${entry.name}`);
+      if (!locked || !isDeepStrictEqual(entry.source, locked.source) || !isDeepStrictEqual(entry.agents, locked.agents) || (entry.enabled !== false) !== (locked.enabled !== false)) conflict(`Manifest and lockfile disagree for ${entry.name}`);
     }
     return { manifest, lock, state, snapshot, initialized: snapshot.manifest !== null };
   } catch (error) {

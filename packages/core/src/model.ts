@@ -16,6 +16,19 @@ export function physicalAgents(agents: readonly AgentId[], scope: Scope = 'proje
 }
 export const scopeSchema = z.enum(['project', 'user']);
 export type Scope = z.infer<typeof scopeSchema>;
+export const severityThresholdSchema = z.enum(['none', 'info', 'low', 'medium', 'high', 'critical']);
+export type RiskThreshold = z.infer<typeof severityThresholdSchema>;
+export const policySchema = z.object({
+  maxSeverity: severityThresholdSchema.optional(),
+  allowedSources: z.array(z.enum(['github', 'local'])).min(1).optional(),
+  allowedRepos: z.array(z.string().min(1).max(200).refine(
+    (value) => /^[a-zA-Z0-9_.-]+\/(?:\*|[a-zA-Z0-9_.-]+)$/.test(value),
+    'Expected owner/repo or owner/*',
+  )).optional(),
+  requireCompleteAudit: z.boolean().optional(),
+  requireReview: z.boolean().optional(),
+}).strict();
+export type Policy = z.infer<typeof policySchema>;
 export const nameSchema = z.string().refine(validName, 'Invalid Skill name');
 export const digestSchema = z.string().regex(DIGEST_PATTERN);
 const commitSchema = z.string().regex(/^[a-f0-9]{40}$/);
@@ -30,7 +43,7 @@ const sourceSchema = z.discriminatedUnion('kind', [
 ]);
 export type Source = z.infer<typeof sourceSchema>;
 const agentsSchema = z.array(agentSchema).min(1).refine((agents) => new Set(agents).size === agents.length, 'Duplicate target agent');
-const dependencySchema = z.object({ name: nameSchema, source: sourceSchema, agents: agentsSchema }).strict();
+const dependencySchema = z.object({ name: nameSchema, source: sourceSchema, agents: agentsSchema, enabled: z.boolean().optional() }).strict();
 export type Dependency = z.infer<typeof dependencySchema>;
 export const lockedSkillSchema = dependencySchema.extend({
   commit: commitSchema.optional(),
@@ -46,6 +59,8 @@ export const manifestSchema = z.object({
   schemaVersion: z.literal(1),
   agents: agentsSchema,
   skills: z.array(dependencySchema).refine(uniqueNames, 'Duplicate Skill name'),
+  policy: policySchema.optional(),
+  presets: z.record(nameSchema, z.array(nameSchema)).optional(),
 }).strict();
 export type Manifest = z.infer<typeof manifestSchema>;
 
@@ -61,11 +76,12 @@ export type Deployment = z.infer<typeof deploymentSchema>;
 const reviewSchema = z.object({
   token: digestSchema,
   scanner: z.string().min(1),
-  threshold: z.enum(['none', 'info', 'low', 'medium', 'high', 'critical']),
+  threshold: severityThresholdSchema,
 }).strict();
 export type Review = z.infer<typeof reviewSchema>;
 export const versionSchema = z.object({
-  id: z.uuid(), time: z.iso.datetime(), operation: z.enum(['baseline', 'install', 'update', 'rollback', 'restore', 'remove', 'import']),
+  id: z.uuid(), time: z.iso.datetime(),
+  operation: z.enum(['baseline', 'install', 'update', 'rollback', 'restore', 'remove', 'import', 'adopt', 'sync', 'resolve', 'disable', 'enable']),
   skill: lockedSkillSchema, review: reviewSchema.optional(),
 }).strict();
 export type VersionRecord = z.infer<typeof versionSchema>;

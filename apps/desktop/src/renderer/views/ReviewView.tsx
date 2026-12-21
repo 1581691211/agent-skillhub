@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import type { UpdateCheckEntry } from '@skillhub/core';
 import type { Preferences } from '../../backend/preferences.js';
 import type { Messages } from '../i18n.js';
 import { BoundedDiff } from '../components/BoundedDiff.js';
@@ -20,8 +21,11 @@ function ApprovalToken({ token, t }: { token?: string; t: Messages }) {
 
 function RiskDelta({ plan, t }: { plan: ReviewPlan; t: Messages }) {
   const counts = riskDeltaCounts(plan.versions);
+  const highlights = plan.versions.flatMap(version => (version.highlights ?? []).map(item => ({ name: version.after.name, ...item })));
   return <section className="inspector-section review-section">
     <h2>{t.riskDelta}</h2>
+    {highlights.length > 0 && <div className="notice"><strong>{t.riskHighlights}</strong>
+      <ul>{highlights.map((item, idx) => <li key={idx}><strong>{item.name}</strong> · {item.label}: <span className="mono">{item.detail}</span></li>)}</ul></div>}
     {riskKinds.map(kind => <div className="review-risk-group" key={kind}>
       <h3><span aria-hidden="true">{riskIcons[kind]}</span> {t[kind]} <span className="mono muted">{counts[kind]}</span></h3>
       {!counts[kind] && <p className="muted">{t.noFindings}</p>}
@@ -95,6 +99,7 @@ export function ReviewView({ preferences, t, busy, setBusy }: {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<keyof Messages | null>(null);
   const [confirm, setConfirm] = useState(false);
+  const [updateChecks, setUpdateChecks] = useState<UpdateCheckEntry[] | null>(null);
   const available = preferences.scope === 'user' || Boolean(preferences.activeProjectPath);
   const draft = state.draft;
   const plan = state.preview?.plan ?? null;
@@ -168,6 +173,17 @@ export function ReviewView({ preferences, t, busy, setBusy }: {
     void run(state.preview.request, state.preview.plan.approvalToken);
   }
 
+  async function runCheckUpdates() {
+    if (disabled) return;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const result = await window.skillhub.checkUpdates({ offline: draft.offline, engine: draft.engine, failOn: draft.failOn });
+      if (!result.ok) setError(result.error.message);
+      else setUpdateChecks(result.data.results);
+    } catch (cause) { setError(String(cause)); }
+    finally { setBusy(false); }
+  }
+
   return <main className="library-panes review-panes">
     <aside className="library-list review-targets">
       <header className="pane-header library-header"><h1>{t.review}</h1><button disabled={busy || loading || !available} onClick={() => { setError(null); refresh(); }}>{t.refresh}</button></header>
@@ -194,7 +210,28 @@ export function ReviewView({ preferences, t, busy, setBusy }: {
               onChange={event => edit({ engine: event.target.value as ReviewDraft['engine'] })}>{engines.map(engine => <option key={engine} value={engine}>{t[engine]}</option>)}</select></label>
               <label>{t.failOn}<select disabled={disabled} value={draft.failOn}
                 onChange={event => edit({ failOn: event.target.value as ReviewDraft['failOn'] })}>{thresholds.map(level => <option key={level} value={level}>{t[level]}</option>)}</select></label></div>
-            <button className="primary" disabled={disabled || !validTarget} onClick={() => void run(reviewRequest(draft))}>{t.previewUpdate}</button>
+            <div className="project-actions">
+              <button className="primary" disabled={disabled || !validTarget} onClick={() => void run(reviewRequest(draft))}>{t.previewUpdate}</button>
+              <button disabled={disabled} onClick={() => void runCheckUpdates()}>{t.checkUpdates}</button>
+            </div>
+            {updateChecks && <div className="project-plan">
+              {updateChecks.map(entry => <div className="location" key={entry.name}>
+                <div className="location-heading"><strong>{entry.name}</strong>
+                  <span className={'chip' + (entry.status === 'update-available' ? ' status-modified' : '')}>
+                    {entry.status === 'update-available' ? t.updatesAvailable : entry.status === 'up-to-date' ? t.upToDate : entry.status === 'skipped-offline' ? t.skippedOffline : entry.error ?? t.operationError}
+                  </span>
+                </div>
+                {entry.status === 'update-available' && <>
+                  <div className="meta muted">+{entry.diff?.added ?? 0} ~{entry.diff?.modified ?? 0} -{entry.diff?.deleted ?? 0} · {t.riskDelta}: +{entry.risk?.introduced ?? 0}</div>
+                  {entry.highlights && entry.highlights.length > 0 && <div className="meta">{entry.highlights.map(h => h.label).join(' · ')}</div>}
+                  <button disabled={disabled} onClick={() => {
+                    const nextDraft = { ...draft, target: entry.name, ref: '' };
+                    edit({ target: entry.name, ref: '' });
+                    void run(reviewRequest(nextDraft));
+                  }}>{t.previewUpdate}</button>
+                </>}
+              </div>)}
+            </div>}
           </section>
           <section className="inspector-section review-section"><h2>{t.versionHistory}</h2>
             {!selected ? <p className="muted">{t.selectHistorySkill}</p> : !history.length ? <p className="muted">{t.noHistory}</p> :

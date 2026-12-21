@@ -1,5 +1,18 @@
 # Verification history
 
+## v0.3.1 Desktop Beta governance & lifecycle verification
+
+Verified locally on Windows with Node.js 24.16.0, pnpm 11.25.0 and Electron 45.8.2.
+
+| Check | Result |
+| --- | --- |
+| Workspace TypeScript composite check (`pnpm typecheck`) | Pass |
+| Desktop build (`pnpm desktop:build`) | Pass |
+| Desktop unit & service tests (`pnpm desktop:test`) | 28/28 pass (7 test files incl. full M1–M4 `DesktopService` integration) |
+| Core + CLI E2E suite (`pnpm test`: `tests/mvp.test.ts` + `tests/v031.test.ts`) | 28/28 local pass (3 opt-in network/Cisco tests skipped) |
+| Real user-scope Agent detection (`pnpm cli --scope user agents --json`) | Pass (`antigravity` detected at `~/.gemini/config/skills`) |
+| Windows portable packaging & live Electron smoke (`pnpm desktop:pack` + `smoke.mjs --exe .../SkillHub.exe`) | Pass (`packaged: true`, 25/25 checks, 0 errors) |
+
 ## v0.3.0 Desktop Beta verification
 
 Verified locally on Windows with Node.js 24.16.0, pnpm 11.25.0 and Electron 45.8.2.

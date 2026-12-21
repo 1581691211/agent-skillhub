@@ -113,4 +113,44 @@ describe('Desktop service', () => {
     expect(await service.addSkill({ source, scannerPath: 'cmd.exe' })).toMatchObject({ ok: false, error: { code: 'VALIDATION' } });
     expect(await service.update({ name: 'sample', all: true })).toMatchObject({ ok: false, error: { code: 'VALIDATION' } });
   });
+
+  test('supports adopt, cross-Agent sync, drift resolution, disable/enable, presets, policy, frozen verify and update check', async () => {
+    data(await service.addProject({ path: project }));
+    // Seed an untracked Skill directly inside .agents/skills and adopt + sync to claude-code
+    const untracked = join(project, '.agents', 'skills', 'sample');
+    await mkdir(untracked, { recursive: true });
+    await writeFile(join(untracked, 'SKILL.md'), skill('Untracked baseline'));
+    const adopted = data(await service.adoptSkill({ name: 'sample', agents: ['codex', 'claude-code'] }));
+    expect(adopted.applied).toBe(true);
+    expect(data(await service.verify({ frozen: true })).ok).toBe(true);
+
+    // Sync to codex only (removes claude-code)
+    const synced = data(await service.setSkillAgents({ name: 'sample', agents: ['codex'], offline: true }));
+    expect(synced.applied).toBe(true);
+    expect(synced.skill.agents).toEqual(['codex']);
+
+    // Drift inspect + fork-backup restore
+    await writeFile(join(untracked, 'SKILL.md'), skill('Local drifted edit'));
+    const drift = data(await service.inspectDrift({ name: 'sample', patch: true, offline: true }));
+    expect(drift.diff.modified).toBe(1);
+    const resolved = data(await service.resolveDrift({ name: 'sample', strategy: 'fork-backup', offline: true }));
+    expect(resolved.applied).toBe(true);
+    expect(resolved.backupPath).toBeTruthy();
+    expect(data(await service.verify({ frozen: true })).ok).toBe(true);
+
+    // Disable & re-enable + preset save/apply/delete
+    expect(data(await service.setSkillEnabled({ name: 'sample', enabled: false, offline: true })).applied).toBe(true);
+    expect(data(await service.listSkills()).items[0]?.status).toBe('disabled');
+    expect(data(await service.setSkillEnabled({ name: 'sample', enabled: true, offline: true })).applied).toBe(true);
+
+    data(await service.savePreset({ name: 'empty-kit', skills: [] }));
+    expect(data(await service.listPresets()).presets).toEqual([{ name: 'empty-kit', skills: [] }]);
+    expect(data(await service.applyPreset({ name: 'empty-kit', offline: true })).disabled).toEqual(['sample']);
+    expect(data(await service.setSkillEnabled({ name: 'sample', enabled: true, offline: true })).applied).toBe(true);
+    data(await service.deletePreset({ name: 'empty-kit' }));
+
+    // Policy + checkUpdates
+    expect(data(await service.updatePolicy({ policy: { maxSeverity: 'high', requireReview: true } })).policy.requireReview).toBe(true);
+    expect(data(await service.checkUpdates({ offline: true })).checked).toBe(1);
+  });
 });

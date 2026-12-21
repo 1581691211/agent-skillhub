@@ -14,7 +14,7 @@ const en = {
   previous: 'Previous page', next: 'Next page', recovery: 'Pending recovery. Review the workspace before making changes.',
   warnings: 'Workspace warnings', notInitialized: 'Workspace has not been initialized.',
   tracked: 'Tracked', modified: 'Modified', untracked: 'Untracked', missing: 'Missing', 'external-link': 'External link',
-  invalid: 'Invalid', stale: 'Stale', shared: 'Shared', legacy: 'Legacy', conflict: 'Same-name conflict',
+  invalid: 'Invalid', stale: 'Stale', disabled: 'Disabled', shared: 'Shared', legacy: 'Legacy', conflict: 'Same-name conflict',
   metadata: 'Metadata', description: 'Description', source: 'Source', unknown: 'Unknown', local: 'Local', github: 'GitHub',
   commit: 'Commit SHA', digest: 'Content digest', ref: 'Ref', license: 'License', compatibility: 'Compatibility',
   copy: 'Copy', copied: 'Copied', copyFailed: 'Copy failed', visibleTo: 'Visible to', cached: 'Locked cache', disk: 'On disk',
@@ -82,6 +82,7 @@ const en = {
   operationComplete: "Operation completed.",
   operationError: "Operation failed",
   update: 'Update', rollback: 'Rollback', baseline: 'Baseline', import: 'Import',
+  sync: 'Sync', resolve: 'Resolve', disable: 'Disable', enable: 'Enable',
   updateTarget: 'Update target', allLockedSkills: 'All locked Skills', previewUpdate: 'Preview Update',
   versionHistory: 'Version history', selectHistorySkill: 'Select a single locked Skill to view its history.',
   noHistory: 'No recorded versions', currentVersion: 'Current version', recordedReview: 'Reviewed',
@@ -111,7 +112,18 @@ const en = {
   scannerVersion: 'Version', requiredScannerVersion: 'Required version',
   readOnlyPaths: 'Paths (read-only)', dataHome: 'Data directory',
   desktopPreferencesNote: 'Desktop preferences are stored in desktop.json under the data directory, outside project Git repositories.',
-
+  manageSkill: 'Manage & sync', adoptInPlace: 'Adopt & Lock In-Place', adoptInPlaceHint: 'Register this existing Skill in the lockfile without moving it, and optionally sync to other Agents.',
+  syncAgents: 'Cross-Agent sync', applySync: 'Apply Sync', disableSkill: 'Disable (Quarantine)', enableSkill: 'Enable Skill',
+  driftResolver: 'Drift conflict resolver', inspectDrift: 'Inspect Drift & Diff',
+  keepLocal: 'Keep Local as New Lock', restoreLocked: 'Restore Locked Copy', forkBackup: 'Backup Local & Restore',
+  backupSaved: 'Local edits backed up to',
+  presets: 'Presets', presetName: 'Preset name', savePreset: 'Save Preset', applyPreset: 'Apply', deletePreset: 'Delete', noPresets: 'No saved presets.',
+  repoPolicy: 'Repository policy (Policy-as-Code)', maxSeverity: 'Max allowed severity', allowedSources: 'Allowed sources',
+  allowedRepos: 'Allowed GitHub repos (owner/repo or owner/*)', requireReviewPolicy: 'Require approval token for updates',
+  requireCompleteAuditPolicy: 'Require complete audit in frozen verify', savePolicy: 'Save Policy', clearPolicy: 'Clear Policy',
+  frozenVerify: 'Frozen CI gate (--frozen)', policyViolations: 'Policy violations',
+  checkUpdates: 'Check All Updates', updatesAvailable: 'Update available', upToDate: 'Up to date', skippedOffline: 'Skipped (offline)',
+  riskHighlights: 'Risk highlights',
 } as const;
 
 export type Messages = Record<keyof typeof en, string>;
@@ -132,7 +144,7 @@ const zh: Messages = {
   previous: '上一页', next: '下一页', recovery: '有待恢复的操作。请先检查工作区再进行变更。',
   warnings: '工作区警告', notInitialized: '工作区尚未初始化。',
   tracked: '已跟踪', modified: '已修改', untracked: '未跟踪', missing: '缺失', 'external-link': '外部链接',
-  invalid: '无效', stale: '已过期', shared: '共享', legacy: '旧版路径', conflict: '同名冲突',
+  invalid: '无效', stale: '已过期', disabled: '已禁用', shared: '共享', legacy: '旧版路径', conflict: '同名冲突',
   metadata: '元数据', description: '描述', source: '来源', unknown: '未知', local: '本地', github: 'GitHub',
   commit: '提交 SHA', digest: '内容摘要', ref: '引用', license: '许可证', compatibility: '兼容性',
   copy: '复制', copied: '已复制', copyFailed: '复制失败', visibleTo: '可见代理', cached: '锁定缓存', disk: '磁盘',
@@ -200,6 +212,7 @@ const zh: Messages = {
   operationComplete: "操作已完成。",
   operationError: "操作失败",
   update: '更新', rollback: '回滚', baseline: '基线', import: '导入',
+  sync: '同步', resolve: '解决漂移', disable: '禁用', enable: '启用',
   updateTarget: '更新目标', allLockedSkills: '全部锁定技能', previewUpdate: '预览更新',
   versionHistory: '版本历史', selectHistorySkill: '选择一个锁定技能以查看历史记录。',
   noHistory: '尚无版本记录', currentVersion: '当前版本', recordedReview: '已审核',
@@ -229,7 +242,18 @@ const zh: Messages = {
   scannerVersion: '版本', requiredScannerVersion: '所需版本',
   readOnlyPaths: '路径（只读）', dataHome: '数据目录',
   desktopPreferencesNote: '桌面偏好设置保存在数据目录下的 desktop.json 中，独立于项目 Git 仓库。',
-
+  manageSkill: '管理与同步', adoptInPlace: '原地纳管并锁定', adoptInPlaceHint: '不移动现有目录，原地登记哈希与来源，并可同时同步到其他代理。',
+  syncAgents: '跨代理事务同步', applySync: '应用同步', disableSkill: '禁用（无损隔离）', enableSkill: '重新启用',
+  driftResolver: '漂移冲突解决器', inspectDrift: '查看漂移差异与风险',
+  keepLocal: '保留本地修改为新版本', restoreLocked: '用锁定版本覆盖', forkBackup: '备份本地后恢复锁定版',
+  backupSaved: '本地修改已备份至',
+  presets: '场景预设（Presets）', presetName: '预设名称', savePreset: '保存预设', applyPreset: '一键切换', deletePreset: '删除', noPresets: '尚无已保存预设。',
+  repoPolicy: '仓库策略（Policy-as-Code）', maxSeverity: '允许最高风险级别', allowedSources: '允许来源类型',
+  allowedRepos: '允许的 GitHub 仓库（owner/repo 或 owner/*）', requireReviewPolicy: '更新/回滚强制要求审核令牌',
+  requireCompleteAuditPolicy: '冻结校验要求完整审计覆盖', savePolicy: '保存策略', clearPolicy: '清除策略',
+  frozenVerify: '冻结校验 (--frozen)', policyViolations: '策略违规',
+  checkUpdates: '检查全部更新', updatesAvailable: '有可用更新', upToDate: '已是最新', skippedOffline: '已跳过（离线）',
+  riskHighlights: '风险热点提示',
 };
 
 export const messages: Record<'zh-CN' | 'en', Messages> = { 'zh-CN': zh, en };

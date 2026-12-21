@@ -2,9 +2,9 @@
 import { resolve } from 'node:path';
 import { Command, CommanderError, Option } from 'commander';
 import {
-  addSkill, agentIds, detectedLocations, createContext, errorMessage, initialize, inspect, recover, removeSkill, restore,
-  scanScope, markNameConflicts, SkillHubError, verify, versions, update, rollback, audit, auditSarif, writeAuditReport, importVercelLock,
-  type AgentId, type Change, type Scope, type UpdateOptions, type RollbackOptions, type ScanOptions, type ImportOptions,
+  addSkill, adoptSkill, agentIds, applyPreset, checkUpdates, deletePreset, detectedLocations, createContext, driftStrategies, errorMessage, getPolicy, initialize, inspect, inspectDrift, listPresets, recover, removeSkill, resolveDrift, restore, savePreset,
+  scanScope, setSkillAgents, setSkillEnabled, markNameConflicts, SkillHubError, updatePolicy, verify, versions, update, rollback, audit, auditSarif, writeAuditReport, importVercelLock,
+  type AgentId, type Change, type CheckUpdatesOptions, type DriftStrategy, type LifecycleOptions, type Policy, type Scope, type UpdateOptions, type RollbackOptions, type ScanOptions, type ImportOptions, type AdoptOptions, type SyncAgentsOptions, type ResolveDriftOptions, type VerifyOptions,
 } from '@skillhub/core';
 
 type GlobalOptions = { cwd: string; scope?: Scope | 'all'; json?: boolean };
@@ -143,16 +143,17 @@ scanOptions(program.command('restore').description('Reconcile deployments with t
     else if (result.policyFailed) process.exitCode = 2;
   });
 
-program.command('verify').description('Verify the lockfile, actual deployments and optional risk threshold')
-  .addOption(new Option('--fail-on <severity>', 'Fail when a finding meets this threshold').choices(riskThresholds).default('none'))
-  .action(async (options: { failOn: RiskThreshold }) => {
-    const result = await verify(await createContext(globalOptions().cwd, scope()), options.failOn);
+scanOptions(program.command('verify').description('Verify the lockfile, actual deployments, policy and optional frozen CI gate'))
+  .option('--frozen', 'Strict CI gate: reject untracked Skills, drift, policy violations or incomplete audit')
+  .action(async (options: VerifyOptions) => {
+    const result = await verify(await createContext(globalOptions().cwd, scope()), options);
     output(result, (data) => {
-      console.log(`${data.ok ? 'Verified' : 'Verification failed'} (${data.checked} locked Skills)`);
+      console.log(`${data.ok ? 'Verified' : 'Verification failed'}${data.frozen ? ' (frozen)' : ''} (${data.checked} locked Skills)`);
       for (const issue of data.issues) console.log(`  ${issue}`);
+      for (const violation of data.policyViolations) console.log(`  ${violation}`);
       renderFindings(data.findings);
     });
-    if (!result.ok) process.exitCode = result.issues.length ? 3 : 2;
+    if (!result.ok) process.exitCode = !result.coverageComplete ? 1 : result.issues.length ? 3 : 2;
   });
 
 program.command('remove <name>').description('Remove a Skill and its owned deployments')
@@ -281,6 +282,182 @@ scanOptions(program.command('import-lock [file]').description('Import a verified
     });
     if (!result.coverageComplete) process.exitCode = 1;
     else if (result.policyFailed) process.exitCode = 2;
+  });
+
+scanOptions(program.command('adopt <name>').description('Register an existing untracked Skill in-place into lockfile and cache'))
+  .option('--from <agent>', 'Source Agent when multiple untracked copies differ')
+  .option('--legacy', 'Adopt from a read-only legacy directory')
+  .option('--agent <agents>', 'Comma-separated target Agents to manage/sync')
+  .option('--dry-run', 'Preview without writing lockfile or deploying')
+  .action(async (name: string, options: AdoptOptions & { from?: string; agent?: string }) => {
+    const fromAgent = options.from ? agents(options.from)?.[0] : undefined;
+    const result = await adoptSkill(await createContext(globalOptions().cwd, scope()), name, {
+      ...options, agent: fromAgent, legacy: !!options.legacy, agents: agents(options.agent),
+    });
+    output(result, (data) => {
+      console.log(`${data.applied ? 'Adopted' : 'Adopt preview'} ${data.skill.name} from ${data.adoptedFrom.path} (${data.skill.digest.slice(0, 19)}...)`);
+      renderFindings(data.findings);
+      renderChanges(data.changes);
+    });
+    if (!result.coverageComplete) process.exitCode = 1;
+    else if (result.policyFailed) process.exitCode = 2;
+  });
+
+scanOptions(program.command('sync <name>').description('Transactionally sync a locked Skill to the requested target Agents'))
+  .requiredOption('--agent <agents>', 'Comma-separated target Agents')
+  .option('--dry-run', 'Preview deployment changes without writing')
+  .option('--adopt', 'Adopt matching existing copies on newly added targets')
+  .option('--offline', 'Use cached or verified local content only')
+  .action(async (name: string, options: SyncAgentsOptions & { agent: string }) => {
+    const targetAgents = agents(options.agent)!;
+    const result = await setSkillAgents(await createContext(globalOptions().cwd, scope()), name, targetAgents, options);
+    output(result, (data) => {
+      console.log(`${data.applied ? 'Synced' : 'Sync preview'} ${data.skill.name} → ${data.skill.agents.join(', ')}`);
+      renderFindings(data.findings);
+      renderChanges(data.changes);
+    });
+    if (!result.coverageComplete) process.exitCode = 1;
+    else if (result.policyFailed) process.exitCode = 2;
+  });
+
+scanOptions(program.command('resolve <name>').description('Inspect or resolve a locally modified (drifted) Skill via WAL transaction'))
+  .addOption(new Option('--strategy <strategy>', 'Resolution strategy').choices([...driftStrategies]))
+  .option('--agent <agent>', 'Target Agent when multiple drifted copies exist')
+  .option('--backup-dir <directory>', 'Destination folder for fork-backup strategy')
+  .option('--patch', 'Include bounded text patches')
+  .option('--offline', 'Use cached locked content only')
+  .option('--dry-run', 'Preview diff, risk and deployment changes without writing')
+  .action(async (name: string, options: ResolveDriftOptions & { strategy?: DriftStrategy; agent?: string }) => {
+    const context = await createContext(globalOptions().cwd, scope());
+    const fromAgent = options.agent ? agents(options.agent)?.[0] : undefined;
+    if (!options.strategy) {
+      const report = await inspectDrift(context, name, { ...options, agent: fromAgent });
+      output(report, (data) => {
+        console.log(`Drift: ${data.name} (${data.agent}) ${data.locked.digest.slice(0, 19)}... -> ${data.diskDigest.slice(0, 19)}...`);
+        console.log(`  Files: +${data.diff.added} ~${data.diff.modified} -${data.diff.deleted}, risks: +${data.risk.introduced.length} -${data.risk.resolved.length} =${data.risk.retained.length}`);
+        for (const file of data.diff.files) if (file.patch) console.log(file.patch.trimEnd());
+      });
+      if (!report.coverageComplete) process.exitCode = 1;
+      return;
+    }
+    const result = await resolveDrift(context, name, options.strategy, { ...options, agent: fromAgent });
+    output(result, (data) => {
+      console.log(`${data.applied ? 'Resolved' : 'Resolve preview'} ${data.name} via ${data.strategy}${data.backupPath ? ` (backup: ${data.backupPath})` : ''}`);
+      renderFindings(data.findings);
+      renderChanges(data.changes);
+    });
+    if (!result.coverageComplete) process.exitCode = 1;
+    else if (result.policyFailed) process.exitCode = 2;
+  });
+
+program.command('disable <name>').description('Quarantine a locked Skill without deleting its lock entry or history')
+  .option('--dry-run', 'Preview removal from Agent directories without writing')
+  .option('--offline', 'Use cached or local content only')
+  .action(async (name: string, options: LifecycleOptions) => {
+    const result = await setSkillEnabled(await createContext(globalOptions().cwd, scope()), name, false, options);
+    output(result, (data) => {
+      console.log(`${data.applied ? 'Disabled' : 'Disable preview'} ${data.name}`);
+      renderChanges(data.changes);
+    });
+  });
+
+scanOptions(program.command('enable <name>').description('Re-enable a disabled locked Skill from the verified cache'))
+  .option('--dry-run', 'Preview deployment without writing')
+  .option('--offline', 'Use cached content only')
+  .option('--adopt', 'Adopt identical pre-existing directories')
+  .action(async (name: string, options: LifecycleOptions) => {
+    const result = await setSkillEnabled(await createContext(globalOptions().cwd, scope()), name, true, options);
+    output(result, (data) => {
+      console.log(`${data.applied ? 'Enabled' : 'Enable preview'} ${data.name}`);
+      renderFindings(data.findings);
+      renderChanges(data.changes);
+    });
+    if (!result.coverageComplete) process.exitCode = 1;
+    else if (result.policyFailed) process.exitCode = 2;
+  });
+
+const presetCmd = program.command('preset').description('Manage lockable Skill presets');
+presetCmd.command('list').description('List saved presets')
+  .action(async () => {
+    const result = await listPresets(await createContext(globalOptions().cwd, scope()));
+    output(result, (data) => {
+      if (!data.presets.length) console.log('No presets saved.');
+      for (const item of data.presets) console.log(`${item.name}: ${item.skills.join(', ') || '(none)'}`);
+    });
+  });
+presetCmd.command('save <preset> [skills...]').description('Save a preset naming locked Skills to keep enabled')
+  .option('--dry-run', 'Preview without writing manifest')
+  .action(async (preset: string, skills: string[], options: { dryRun?: boolean }) => {
+    const result = await savePreset(await createContext(globalOptions().cwd, scope()), preset, skills, options);
+    output(result, (data) => console.log(`${data.applied ? 'Saved' : 'Would save'} preset ${data.name}: ${data.skills.join(', ') || '(none)'}`));
+  });
+presetCmd.command('delete <preset>').description('Delete a saved preset')
+  .option('--dry-run', 'Preview without writing manifest')
+  .action(async (preset: string, options: { dryRun?: boolean }) => {
+    const result = await deletePreset(await createContext(globalOptions().cwd, scope()), preset, options);
+    output(result, (data) => console.log(`${data.applied ? 'Deleted' : 'Would delete'} preset ${data.name}`));
+  });
+scanOptions(presetCmd.command('apply <preset>').description('Atomically enable preset Skills and disable others'))
+  .option('--dry-run', 'Preview enable/disable plan without writing')
+  .option('--offline', 'Use cached content only')
+  .option('--adopt', 'Adopt identical pre-existing directories')
+  .action(async (preset: string, options: LifecycleOptions) => {
+    const result = await applyPreset(await createContext(globalOptions().cwd, scope()), preset, options);
+    output(result, (data) => {
+      console.log(`${data.applied ? 'Applied' : 'Preset preview'} ${data.preset} (enabled: ${data.enabled.length}, disabled: ${data.disabled.length})`);
+      renderChanges(data.changes);
+    });
+    if (!result.coverageComplete) process.exitCode = 1;
+    else if (result.policyFailed) process.exitCode = 2;
+  });
+
+const policyCmd = program.command('policy').description('Manage repository Policy-as-Code rules in skillhub.json');
+policyCmd.command('show').description('Show the active repository policy')
+  .action(async () => {
+    const result = await getPolicy(await createContext(globalOptions().cwd, scope()));
+    output(result, (data) => console.log(JSON.stringify(data.policy, null, 2)));
+  });
+policyCmd.command('set').description('Update or clear repository policy rules')
+  .addOption(new Option('--max-severity <severity>', 'Maximum allowed finding severity').choices(riskThresholds))
+  .option('--allow-source <kinds>', 'Comma-separated allowed sources: github,local')
+  .option('--allow-repo <repos>', 'Comma-separated GitHub repo patterns: owner/repo or owner/*')
+  .option('--require-review', 'Require approval token for updates and rollbacks')
+  .option('--no-require-review', 'Do not require approval token by policy')
+  .option('--require-complete-audit', 'Require complete audit coverage during frozen verify')
+  .option('--no-require-complete-audit', 'Do not require audit during frozen verify')
+  .option('--clear', 'Clear all policy rules')
+  .option('--dry-run', 'Preview without writing manifest')
+  .action(async (options: { maxSeverity?: RiskThreshold; allowSource?: string; allowRepo?: string; requireReview?: boolean; requireCompleteAudit?: boolean; clear?: boolean; dryRun?: boolean }) => {
+    const context = await createContext(globalOptions().cwd, scope());
+    let next: Policy | null = null;
+    if (!options.clear) {
+      const current = (await getPolicy(context)).policy;
+      next = {
+        ...current,
+        ...(options.maxSeverity !== undefined && { maxSeverity: options.maxSeverity }),
+        ...(options.allowSource !== undefined && { allowedSources: options.allowSource.split(',').map((s) => s.trim()).filter(Boolean) as Array<'github' | 'local'> }),
+        ...(options.allowRepo !== undefined && { allowedRepos: options.allowRepo.split(',').map((s) => s.trim()).filter(Boolean) }),
+        ...(options.requireReview !== undefined && { requireReview: options.requireReview }),
+        ...(options.requireCompleteAudit !== undefined && { requireCompleteAudit: options.requireCompleteAudit }),
+      };
+    }
+    const result = await updatePolicy(context, next, { dryRun: !!options.dryRun });
+    output(result, (data) => console.log(`${data.applied ? 'Updated' : 'Would update'} policy: ${JSON.stringify(data.policy)}`));
+  });
+
+scanOptions(program.command('check-updates').description('Check locked Skills for upstream or local source changes without writing'))
+  .option('--offline', 'Skip GitHub sources and check local sources only')
+  .action(async (options: CheckUpdatesOptions) => {
+    const result = await checkUpdates(await createContext(globalOptions().cwd, scope()), options);
+    output(result, (data) => {
+      console.log(`Checked ${data.checked} Skills (${data.updatesAvailable} update(s) available)`);
+      for (const entry of data.results) {
+        const extra = entry.status === 'update-available'
+          ? ` (+${entry.diff?.added ?? 0} ~${entry.diff?.modified ?? 0} -${entry.diff?.deleted ?? 0}, risks +${entry.risk?.introduced ?? 0})`
+          : entry.error ? ` (${entry.error})` : '';
+        console.log(`  ${entry.name}: ${entry.status}${extra}`);
+      }
+    });
   });
 
 try { await program.parseAsync(process.argv); }

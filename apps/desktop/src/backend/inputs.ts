@@ -1,4 +1,4 @@
-import { agentIds } from '@skillhub/core';
+import { agentIds, driftStrategies, policySchema } from '@skillhub/core';
 import { z } from 'zod';
 import { absolutePath, engineSchema, failOnSchema, settingsSchema } from './preferences.js';
 
@@ -34,9 +34,20 @@ export const inputs = {
     agents: agents.optional(), offline: z.boolean().optional() }),
   restore: z.strictObject({ ...mutation, offline: z.boolean().optional() }),
   removeSkill: z.strictObject({ name, dryRun: z.boolean().optional() }),
-  verify: z.strictObject({ failOn: failOnSchema.optional() }),
+  verify: z.strictObject({ ...scan, frozen: z.boolean().optional() }),
   recover: noInput,
   importVercelLock: z.strictObject({ ...mutation, file: absolutePath.optional(), agents: agents.optional() }),
+  adoptSkill: z.strictObject({ ...scan, name, agent: agent.optional(), legacy: z.boolean().optional(), agents: agents.optional(), dryRun: z.boolean().optional() }),
+  setSkillAgents: z.strictObject({ ...mutation, name, agents, offline: z.boolean().optional() }),
+  inspectDrift: z.strictObject({ ...scan, name, agent: agent.optional(), patch: z.boolean().optional(), offline: z.boolean().optional() }),
+  resolveDrift: z.strictObject({ ...scan, name, strategy: z.enum(driftStrategies), agent: agent.optional(), patch: z.boolean().optional(), offline: z.boolean().optional(), dryRun: z.boolean().optional() }),
+  setSkillEnabled: z.strictObject({ ...mutation, name, enabled: z.boolean(), offline: z.boolean().optional() }),
+  listPresets: noInput,
+  savePreset: z.strictObject({ name, skills: z.array(name), dryRun: z.boolean().optional() }),
+  deletePreset: z.strictObject({ name, dryRun: z.boolean().optional() }),
+  applyPreset: z.strictObject({ ...mutation, name, offline: z.boolean().optional() }),
+  updatePolicy: z.strictObject({ policy: policySchema.nullable(), dryRun: z.boolean().optional() }),
+  checkUpdates: z.strictObject({ ...scan, offline: z.boolean().optional() }),
   versions: z.strictObject({ name: name.optional() }),
   update: z.strictObject({ ...upgrade, name: name.optional(), all: z.boolean().optional(), ref: text.max(250).optional() })
     .refine(({ name, all, ref }) => Boolean(name) !== Boolean(all) && (!ref || Boolean(name)), 'Choose one Skill or all Skills'),

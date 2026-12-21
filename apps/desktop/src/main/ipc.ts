@@ -62,6 +62,17 @@ export function registerIpc(window: BrowserWindow, rendererUrl: string, service:
       if (value.file) requireSelection('lock', value.file);
       return service.importVercelLock(value);
     },
+    adoptSkill: (input) => service.adoptSkill(input),
+    setSkillAgents: (input) => service.setSkillAgents(input),
+    inspectDrift: (input) => service.inspectDrift(input),
+    resolveDrift: (input) => service.resolveDrift(input),
+    setSkillEnabled: (input) => service.setSkillEnabled(input),
+    listPresets: (input) => service.listPresets(input),
+    savePreset: (input) => service.savePreset(input),
+    deletePreset: (input) => service.deletePreset(input),
+    applyPreset: (input) => service.applyPreset(input),
+    updatePolicy: (input) => service.updatePolicy(input),
+    checkUpdates: (input) => service.checkUpdates(input),
     versions: (input) => service.versions(input),
     update: (input) => service.update(input),
     rollback: (input) => service.rollback(input),

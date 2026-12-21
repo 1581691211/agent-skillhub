@@ -98,7 +98,7 @@ export function LibraryView({ available, t }: { available: boolean; t: Messages 
           <button disabled={currentPage + 1 >= pageCount} aria-label={t.next} onClick={() => setPage(currentPage + 1)}>›</button>
         </div>}
       </main>
-      <SkillDetail key={selected ?? ''} name={selected} revision={revision} t={t} />
+      <SkillDetail key={selected ?? ''} name={selected} revision={revision} t={t} onMutated={refresh} />
     </div>
   </div>;
 }

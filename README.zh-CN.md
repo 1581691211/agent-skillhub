@@ -58,6 +58,14 @@ pnpm cli remove code-review
 | `rollback <name>` | 恢复前一版本或 `--to` 指定版本 |
 | `audit [name]` | 本地安全审计，可选择 Cisco 与 SARIF |
 | `import-lock [file]` | 迁移已固定 commit、已验证摘要的 Vercel v2 项目锁 |
+| `adopt <name>` | 原地纳管未跟踪存量 Skill 并写入锁与缓存，可同步到多 Agent |
+| `sync <name>` | 单锁条目跨 Agent 事务式同步/增删目标目录 |
+| `resolve <name>` | 查看漂移差异与风险变化，或通过 WAL 事务保留/覆盖/备份恢复 |
+| `disable` / `enable <name>` | 无损隔离禁用或离线重新启用已锁定 Skill |
+| `preset list\|save\|apply\|delete` | 保存并原子切换可锁定场景预设 |
+| `policy show\|set` | 配置仓库策略即代码（来源/仓库白名单、最高风险等级、强制审核与完整审计） |
+| `verify --frozen` | 严格 CI 冻结校验（拦截漂移、未纳管目录、策略违规与覆盖不足） |
+| `check-updates` | 只读监测全部锁定 Skill 的上游/本地更新与新增脚本/风险热点 |
 
 `init`、`add`、`restore` 和 `remove` 可加 `--dry-run` 预览。对于内容完全一致的既有目录，可在 `add` 或 `restore` 时显式使用 `--adopt` 接管。重复 `add` 已锁定的相同来源会保持原版本。`add`、`restore` 和 `verify` 支持 `--fail-on high` 风险阻断阈值。
 

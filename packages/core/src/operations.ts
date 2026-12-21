@@ -18,6 +18,8 @@ export async function execute<T>(context: Context, dryRun: boolean | undefined, 
 }
 
 export function setLocked(manifest: Manifest, lock: Lock, skill: LockedSkill): void {
-  manifest.skills = [...manifest.skills.filter((entry) => entry.name !== skill.name), { name: skill.name, source: skill.source, agents: skill.agents }].sort((a, b) => a.name.localeCompare(b.name, 'en'));
-  lock.skills = [...lock.skills.filter((entry) => entry.name !== skill.name), skill].sort((a, b) => a.name.localeCompare(b.name, 'en'));
+  const manifestEntry = { name: skill.name, source: skill.source, agents: skill.agents, ...(skill.enabled === false && { enabled: false }) };
+  const lockEntry = skill.enabled === false ? { ...skill, enabled: false } : (({ enabled: _ignored, ...rest }) => rest)(skill);
+  manifest.skills = [...manifest.skills.filter((entry) => entry.name !== skill.name), manifestEntry].sort((a, b) => a.name.localeCompare(b.name, 'en'));
+  lock.skills = [...lock.skills.filter((entry) => entry.name !== skill.name), lockEntry].sort((a, b) => a.name.localeCompare(b.name, 'en'));
 }

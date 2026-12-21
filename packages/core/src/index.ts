@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { join, posix } from 'node:path';
 import { scanFiles, exceedsThreshold, SCANNER_VERSION, type Severity } from '@skillhub/scanner';
-import { auditTree, type ScanOptions } from './audit.js';
+import { audit, auditTree, type ScanOptions } from './audit.js';
 import { type Context } from './context.js';
 import { planDeployment } from './deployment.js';
 import { decodeText } from './diff.js';
@@ -9,7 +9,8 @@ import { conflict, SkillHubError } from './errors.js';
 import { assertSafeDirectory, readTree, validateName, type SkillTree } from './files.js';
 import { scanScope } from './inventory.js';
 import { readProject, serializeProject } from './metadata.js';
-import { emptyLock, emptyManifest, emptyState, physicalAgents, type AgentId } from './model.js';
+import { emptyLock, emptyManifest, emptyState, physicalAgents, type AgentId, type RiskThreshold } from './model.js';
+import { evaluateSourcePolicy, strictestThreshold } from './policy.js';
 import { parseSkill } from './skill.js';
 import { acquireSkill, parseSourceInput } from './sources.js';
 import { cacheTree, getLockedTree, readObject } from './store.js';
@@ -20,12 +21,16 @@ import { recordVersion } from './history.js';
 export { createContext, agentLocations, detectedLocations, visibleAgents } from './context.js';
 export { SkillHubError, errorMessage } from './errors.js';
 export { scanScope, markNameConflicts } from './inventory.js';
-export { agentIds, type AgentId, type Scope } from './model.js';
+export { agentIds, policySchema, severityThresholdSchema, type AgentId, type Scope, type Policy, type RiskThreshold } from './model.js';
 export type { Change } from './deployment.js';
+export { adoptSkill, setSkillAgents, type AdoptOptions, type SyncAgentsOptions } from './manage.js';
+export { driftStrategies, inspectDrift, resolveDrift, type DriftStrategy, type InspectDriftOptions, type ResolveDriftOptions } from './drift.js';
+export { setSkillEnabled, listPresets, savePreset, deletePreset, applyPreset, type LifecycleOptions } from './lifecycle.js';
 export { versions } from './history.js';
-export { update, rollback, type UpdateOptions, type RollbackOptions } from './upgrade.js';
-export { audit, auditSarif, writeAuditReport, type AuditReport, type ScanOptions } from './audit.js';
+export { update, rollback, checkUpdates, type UpdateOptions, type RollbackOptions, type CheckUpdatesOptions, type UpdateCheckEntry } from './upgrade.js';
+export { audit, auditSarif, writeAuditReport, summarizeRiskHighlights, type AuditReport, type ScanOptions, type RiskHighlight } from './audit.js';
 export { importVercelLock, type ImportOptions } from './migrate.js';
+export { getPolicy, updatePolicy, evaluateSourcePolicy, strictestThreshold } from './policy.js';
 
 interface MutationOptions extends ScanOptions { dryRun?: boolean; adopt?: boolean }
 interface AddOptions extends MutationOptions { skill?: string; ref?: string; agents?: AgentId[]; offline?: boolean }
@@ -71,13 +76,15 @@ export async function addSkill(context: Context, input: string, options: AddOpti
     const plan = await planDeployment(context, project.lock.skills, project.state, new Set([locked.name]), options.adopt);
     const scan = await auditTree(tree, locked.name, options);
     const findings = scan.findings;
-    const policyFailed = exceedsThreshold(findings, options.failOn ?? 'none');
+    const effectiveFailOn = strictestThreshold(project.manifest.policy?.maxSeverity, options.failOn);
+    const policyViolations = evaluateSourcePolicy(project.manifest.policy, locked.source, locked.name);
+    const policyFailed = policyViolations.length > 0 || exceedsThreshold(findings, effectiveFailOn);
     if (!options.dryRun && !policyFailed && scan.complete) {
       await cacheTree(context, tree);
       recordVersion(plan.state, locked, 'install');
       await applyTransaction(context, plan.steps, project.snapshot, serializeProject(project.manifest, project.lock, plan.state));
     }
-    return { skill: locked, dryRun: !!options.dryRun, coverageComplete: scan.complete, policyFailed, applied: !options.dryRun && !policyFailed && scan.complete, changes: plan.changes, scannerVersion: SCANNER_VERSION, findings, audit: scan };
+    return { skill: locked, dryRun: !!options.dryRun, coverageComplete: scan.complete, policyFailed, policyViolations, applied: !options.dryRun && !policyFailed && scan.complete, changes: plan.changes, scannerVersion: SCANNER_VERSION, findings, audit: scan };
   });
 }
 
@@ -131,16 +138,29 @@ export async function removeSkill(context: Context, name: string, dryRun = false
   });
 }
 
-export async function verify(context: Context, threshold: Severity | 'none' = 'none') {
+export interface VerifyOptions extends ScanOptions {
+  frozen?: boolean;
+}
+
+export async function verify(context: Context, optionsOrThreshold: RiskThreshold | VerifyOptions = 'none') {
+  const options: VerifyOptions = typeof optionsOrThreshold === 'string' ? { failOn: optionsOrThreshold } : optionsOrThreshold;
   const project = await readProject(context);
+  const policy = project.manifest.policy;
+  const threshold = strictestThreshold(policy?.maxSeverity, options.failOn);
   const inventory = await scanScope(context, true);
   const issues = [...inventory.warnings];
+  const policyViolations: string[] = [];
   if (!project.initialized) issues.push('Manifest and lockfile have not been initialized');
   if (inventory.pendingRecovery) issues.push('An interrupted transaction requires recovery');
   const findings = [];
   for (const locked of project.lock.skills) {
+    policyViolations.push(...evaluateSourcePolicy(policy, locked.source, locked.name));
     for (const agent of physicalAgents(locked.agents, context.scope)) {
       const item = inventory.items.find((entry) => !entry.legacy && entry.agent === agent && entry.name === locked.name);
+      if (locked.enabled === false) {
+        if (item && item.status !== 'disabled') issues.push(`${locked.name} (${agent}): disabled Skill is present on disk (${item.status})`);
+        continue;
+      }
       if (item?.status !== 'tracked' || item.digest !== locked.digest) issues.push(`${locked.name} (${agent}): ${item?.status ?? 'missing'}`);
       if (item?.sameNameConflict) issues.push(`${locked.name} (${agent}): conflicting content also discovered under the same name`);
       if (item?.scanComplete === false) issues.push(`${locked.name} (${agent}): scanner finding limit reached`);
@@ -148,10 +168,32 @@ export async function verify(context: Context, threshold: Severity | 'none' = 'n
     }
   }
   for (const deployed of project.state.deployments) {
-    if (!project.lock.skills.some((skill) => skill.name === deployed.name && physicalAgents(skill.agents, context.scope).includes(deployed.agent))) issues.push(`${deployed.name} (${deployed.agent}): stale deployment`);
+    if (!project.lock.skills.some((skill) => skill.name === deployed.name && skill.enabled !== false && physicalAgents(skill.agents, context.scope).includes(deployed.agent))) issues.push(`${deployed.name} (${deployed.agent}): stale deployment`);
   }
-  const policyFailed = exceedsThreshold(findings, threshold);
-  return { ok: !issues.length && !policyFailed, issues, policyFailed, threshold, scannerVersion: SCANNER_VERSION, findings, checked: project.lock.skills.length };
+  let coverageComplete = true;
+  if (options.frozen) {
+    for (const item of inventory.items) {
+      if (!item.legacy && item.status === 'untracked') {
+        issues.push(`${item.name} (${item.agent}): untracked Skill present in managed directory under --frozen`);
+      }
+    }
+    if (options.engine || policy?.requireCompleteAudit) {
+      const report = await audit(context, undefined, { engine: options.engine ?? 'builtin', scannerPath: options.scannerPath, failOn: threshold });
+      coverageComplete = report.complete;
+      if (!report.complete) issues.push('Audit coverage is incomplete under --frozen');
+      for (const subject of report.subjects) {
+        if (subject.audit?.findings?.length) {
+          for (const f of subject.audit.findings) {
+            if (!findings.some((existing) => existing.engine === f.engine && existing.rule === f.rule && existing.file === f.file && existing.line === f.line && existing.name === subject.name && existing.agent === subject.agent)) {
+              findings.push({ ...f, name: subject.name, agent: subject.agent as AgentId });
+            }
+          }
+        }
+      }
+    }
+  }
+  const policyFailed = policyViolations.length > 0 || exceedsThreshold(findings, threshold);
+  return { ok: !issues.length && coverageComplete && !policyFailed, frozen: !!options.frozen, coverageComplete, issues, policyViolations, policyFailed, threshold, scannerVersion: SCANNER_VERSION, findings, checked: project.lock.skills.length };
 }
 
 export async function inspect(context: Context, name: string) {

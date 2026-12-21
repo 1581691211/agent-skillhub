@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1 — Desktop Beta Governance & Lifecycle
+
+- Added Antigravity (`antigravity`) as a managed Agent target (shared `.agents/skills` in project scope; dedicated `~/.gemini/config/skills` in user scope).
+- Added in-place adoption of existing untracked Skills (`adopt`) and atomic cross-Agent synchronization (`sync`), with full Desktop Library/Detail UI parity.
+- Added drift inspection and WAL-backed conflict resolution (`resolve --strategy keep-local|restore-locked|fork-backup`) with bounded patches, risk delta and risk highlights.
+- Added non-destructive enable/disable quarantine (`disable` / `enable`) and lockable project presets (`preset list|save|apply|delete`).
+- Added repository Policy-as-Code (`policy show|set` in `skillhub.json`), strict CI gate `verify --frozen`, risk-change highlights (new scripts, hooks, network/shell/secret findings), and read-only update monitor (`check-updates`).
+
 ## 0.3.0 — Desktop Beta
 
 - Added read-only Core helpers `projectSummary` and bounded `readSkillFile` for safe GUI inspection.

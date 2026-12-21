@@ -12,7 +12,8 @@ export function sameVersion(a: LockedSkill, b: LockedSkill): boolean {
 
 export function recordVersion(state: State, skill: LockedSkill, operation: VersionRecord['operation'], review?: Review): void {
   const latest = [...state.history].reverse().find((record) => record.skill.name === skill.name);
-  if (operation !== 'remove' && !review && latest && latest.operation !== 'remove' && sameVersion(latest.skill, skill)) return;
+  const alwaysRecord = ['remove', 'adopt', 'sync', 'resolve', 'disable', 'enable'].includes(operation);
+  if (!alwaysRecord && !review && latest && latest.operation !== 'remove' && sameVersion(latest.skill, skill)) return;
   state.history.push({ id: randomUUID(), time: new Date().toISOString(), operation, skill: structuredClone(skill), ...(review && { review }) });
 }
 

@@ -6,7 +6,7 @@ export type InventoryItem = Inventory['items'][number];
 export type SkillInspection = Data<ReturnType<DesktopApi['inspectSkill']>>;
 export type SkillFile = Data<ReturnType<DesktopApi['readSkillFile']>>;
 export type ProjectSummary = Data<ReturnType<DesktopApi['projectSummary']>>;
-export const statuses = ['tracked', 'modified', 'untracked', 'missing', 'external-link', 'invalid', 'stale'] as const;
+export const statuses = ['tracked', 'modified', 'untracked', 'missing', 'external-link', 'invalid', 'stale', 'disabled'] as const;
 export type Status = InventoryItem['status'];
 
 export interface SkillGroup {
