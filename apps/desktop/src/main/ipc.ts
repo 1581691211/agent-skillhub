@@ -71,6 +71,8 @@ export function registerIpc(window: BrowserWindow, rendererUrl: string, service:
       return service.importVercelLock(value);
     },
     adoptSkill: (input) => service.adoptSkill(input),
+    scanAdoptCandidates: (input) => service.scanAdoptCandidates(input),
+    adoptBatch: (input) => service.adoptBatch(input),
     setSkillAgents: (input) => service.setSkillAgents(input),
     inspectDrift: (input) => service.inspectDrift(input),
     resolveDrift: (input) => service.resolveDrift(input),

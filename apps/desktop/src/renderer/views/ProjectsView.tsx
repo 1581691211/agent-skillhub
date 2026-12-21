@@ -3,6 +3,7 @@ import type { AgentId, Change } from '@skillhub/core';
 import type { Preferences } from '../../backend/preferences.js';
 import type { Result } from '../../backend/service.js';
 import { CopyValue, middleEllipsis } from '../components/CopyValue.js';
+import { BatchAdoptModal } from '../components/BatchAdoptModal.js';
 import { ProjectGovernance } from '../components/ProjectGovernance.js';
 import type { Messages } from '../i18n.js';
 import type { ProjectSummary } from './libraryModel.js';
@@ -168,6 +169,7 @@ export function ProjectsView({ preferences, t, busy, setBusy, change, chooseProj
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<keyof Messages | null>(null);
   const [transaction, setTransaction] = useState<Transaction | null>(null);
+  const [batchAdoptOpen, setBatchAdoptOpen] = useState(false);
   const [verify, setVerify] = useState<VerifyResult | null>(null);
   const [frozenVerify, setFrozenVerify] = useState(false);
   const [failOn, setFailOn] = useState(preferences.defaultFailOn);
@@ -288,6 +290,7 @@ export function ProjectsView({ preferences, t, busy, setBusy, change, chooseProj
               <button disabled={busy || loading} onClick={() => { setVerify(null); void run(() => window.skillhub.verify({ failOn, frozen: frozenVerify }), setVerify); }}>{t.verify}</button>
               <label className="check-label"><input type="checkbox" disabled={busy || loading} checked={frozenVerify} onChange={event => { setFrozenVerify(event.target.checked); setVerify(null); }} />{t.frozenVerify}</label>
               <button disabled={disabled || !summary.initialized} onClick={() => setTransaction({ kind: 'restore', options: { offline: false, adopt: false } })}>{t.restore}</button>
+              <button disabled={disabled} onClick={() => setBatchAdoptOpen(true)}>{t.batchAdoptOpenBtn}</button>
               <button disabled={disabled || preferences.scope !== 'project'} title={preferences.scope === 'user' ? t.importProjectOnly : undefined}
                 onClick={() => void run(async () => {
                   const selected = await window.skillhub.chooseFile({ purpose: 'lock' });
@@ -352,6 +355,9 @@ export function ProjectsView({ preferences, t, busy, setBusy, change, chooseProj
             onClick={confirmTransaction}>{t.confirmApply}</button>}
         </div>
       </Confirmation>}
+      <BatchAdoptModal open={batchAdoptOpen} onClose={() => setBatchAdoptOpen(false)}
+        onAdopted={() => { setNotice('operationComplete'); refresh(); }}
+        t={t} defaultEngine={preferences.scannerEngine} defaultFailOn={preferences.defaultFailOn} />
     </main>
   </div>;
 }

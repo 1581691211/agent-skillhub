@@ -151,6 +151,16 @@ const en = {
   catFeatured: 'Featured', catFrontend: 'Frontend & Design', catReview: 'Code Review',
   catTesting: 'Testing & QA', catSecurity: 'Security', catBrowser: 'Browser & Auto', catCloud: 'Backend & Cloud',
   discoverLoadingDesc: 'Loading description…', discoverNoDescFallback: 'Open review to inspect full SKILL.md documentation.',
+  batchAdoptTitle: 'Batch Adopt Existing Skills',
+  batchAdoptSafetyNote: 'Registers existing directories in-place into lockfile & cache. Never moves or deletes your files.',
+  batchAdoptOpenBtn: 'Batch Adopt Wizard',
+  batchAdoptPromptPrefix: 'Found', batchAdoptPromptSuffix: 'untracked existing skill(s) ready to register in-place.',
+  batchAdoptFound: 'Untracked groups', batchAdoptReady: 'Ready', batchAdoptConflicts: 'Conflicts', batchAdoptSkipped: 'Skipped',
+  batchAdoptSelectReady: 'Select all ready', batchAdoptClearSelection: 'Clear selection',
+  batchAdoptSelectedCount: 'Selected:', batchAdoptEmpty: 'No untracked Skills available to adopt in this scope.',
+  batchAdoptChooseConflict: 'Same-name conflict with different contents — choose which copy to lock:',
+  batchAdoptSkippedDetails: 'Skipped non-adoptable entries (symlinks / invalid)',
+  batchAdoptConfirmBtn: 'Confirm Batch Adopt', batchAdoptSuccess: 'Batch adopted:',
 } as const;
 
 export type Messages = Record<keyof typeof en, string>;
@@ -308,6 +318,16 @@ const zh: Messages = {
   catFeatured: '精选热门', catFrontend: '前端与设计', catReview: '代码审查',
   catTesting: '测试与 QA', catSecurity: '安全审计', catBrowser: '浏览器自动化', catCloud: '后端与云',
   discoverLoadingDesc: '正在获取官方简介…', discoverNoDescFallback: '点击“审阅并安装”查看完整 SKILL.md 说明。',
+  batchAdoptTitle: '存量技能批量接管向导',
+  batchAdoptSafetyNote: '仅原地登记内容指纹至锁文件与缓存，绝不自动移动或删除你电脑里的现有文件。',
+  batchAdoptOpenBtn: '批量接管向导',
+  batchAdoptPromptPrefix: '检测到', batchAdoptPromptSuffix: '个未跟踪的存量技能，可一键原地批量接管。',
+  batchAdoptFound: '未跟踪技能组', batchAdoptReady: '可直接接管', batchAdoptConflicts: '同名异容冲突', batchAdoptSkipped: '已跳过（链接/无效）',
+  batchAdoptSelectReady: '全选就绪项', batchAdoptClearSelection: '清空勾选',
+  batchAdoptSelectedCount: '已选：', batchAdoptEmpty: '当前作用域下没有可接管的未跟踪技能。',
+  batchAdoptChooseConflict: '检测到同名但内容不同的多份副本，请手动指定要锁定的那一份：',
+  batchAdoptSkippedDetails: '已跳过项（符号链接或格式无效）',
+  batchAdoptConfirmBtn: '确认批量接管', batchAdoptSuccess: '已批量接管：',
 };
 
 export const messages: Record<'zh-CN' | 'en', Messages> = { 'zh-CN': zh, en };

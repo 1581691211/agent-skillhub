@@ -162,6 +162,15 @@ export class DesktopService {
       core.adoptSkill(context, name, { ...options, ...scanOptions(prefs, options) }));
   }
 
+  scanAdoptCandidates(input: unknown = {}): Promise<Result<core.ScanAdoptCandidatesResult>> {
+    return this.operation(inputs.scanAdoptCandidates, input, (context) => core.scanAdoptCandidates(context));
+  }
+
+  adoptBatch(input: unknown): Promise<Result<core.BatchAdoptResult>> {
+    return this.operation(inputs.adoptBatch, input, (context, { selections, ...options }, prefs) =>
+      core.adoptBatch(context, selections, { ...options, ...scanOptions(prefs, options) }));
+  }
+
   setSkillAgents(input: unknown): Promise<Result<Awaited<ReturnType<typeof core.setSkillAgents>>>> {
     return this.operation(inputs.setSkillAgents, input, (context, { name, agents: targetAgents, ...options }, prefs) =>
       core.setSkillAgents(context, name, targetAgents, { ...options, ...scanOptions(prefs, options) }));

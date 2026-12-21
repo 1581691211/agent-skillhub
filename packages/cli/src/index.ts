@@ -2,9 +2,9 @@
 import { resolve } from 'node:path';
 import { Command, CommanderError, Option } from 'commander';
 import {
-  addSkill, adoptSkill, agentIds, applyCandidateInstall, applyPreset, checkUpdates, deletePreset, detectedLocations, createContext, discoverCatalog, discoverCategories, discoverSearch, driftStrategies, errorMessage, getPolicy, initialize, inspect, inspectCandidateSource, inspectDrift, listPresets, recover, removeSkill, removeUntrackedSkill, resolveDrift, restore, savePreset,
-  scanScope, setSkillAgents, setSkillEnabled, markNameConflicts, SkillHubError, updatePolicy, verify, versions, update, rollback, audit, auditSarif, writeAuditReport, importVercelLock,
-  type AgentId, type Change, type CheckUpdatesOptions, type DiscoverCategory, type DriftStrategy, type LifecycleOptions, type Policy, type Scope, type UpdateOptions, type RollbackOptions, type ScanOptions, type ImportOptions, type AdoptOptions, type SyncAgentsOptions, type RemoveUntrackedOptions, type ResolveDriftOptions, type VerifyOptions,
+  addSkill, adoptBatch, adoptSkill, agentIds, applyCandidateInstall, applyPreset, checkUpdates, deletePreset, detectedLocations, createContext, discoverCatalog, discoverCategories, discoverSearch, driftStrategies, errorMessage, getPolicy, initialize, inspect, inspectCandidateSource, inspectDrift, listPresets, recover, removeSkill, removeUntrackedSkill, resolveDrift, restore, savePreset,
+  scanAdoptCandidates, scanScope, setSkillAgents, setSkillEnabled, markNameConflicts, SkillHubError, updatePolicy, verify, versions, update, rollback, audit, auditSarif, writeAuditReport, importVercelLock,
+  type AgentId, type BatchAdoptSelection, type Change, type CheckUpdatesOptions, type DiscoverCategory, type DriftStrategy, type LifecycleOptions, type Policy, type Scope, type UpdateOptions, type RollbackOptions, type ScanOptions, type ImportOptions, type AdoptOptions, type SyncAgentsOptions, type RemoveUntrackedOptions, type ResolveDriftOptions, type VerifyOptions,
 } from '@skillhub/core';
 
 type GlobalOptions = { cwd: string; scope?: Scope | 'all'; json?: boolean };
@@ -299,15 +299,102 @@ scanOptions(program.command('import-lock [file]').description('Import a verified
     else if (result.policyFailed) process.exitCode = 2;
   });
 
-scanOptions(program.command('adopt <name>').description('Register an existing untracked Skill in-place into lockfile and cache'))
+scanOptions(program.command('adopt [name]').description('Register one or a batch of existing untracked Skills in-place into lockfile and cache'))
+  .option('--batch', 'Scan and adopt untracked Skills in the active scope as one WAL transaction')
+  .option('--select <names>', 'Comma-separated Skill names to include when using --batch')
   .option('--from <agent>', 'Source Agent when multiple untracked copies differ')
   .option('--legacy', 'Adopt from a read-only legacy directory')
   .option('--agent <agents>', 'Comma-separated target Agents to manage/sync')
+  .option('--approve <token>', 'Approval token returned by `adopt --batch --dry-run`')
   .option('--dry-run', 'Preview without writing lockfile or deploying')
-  .action(async (name: string, options: AdoptOptions & { from?: string; agent?: string }) => {
+  .action(async (name: string | undefined, options: AdoptOptions & { batch?: boolean; select?: string; from?: string; agent?: string; approve?: string }) => {
+    const context = await createContext(globalOptions().cwd, scope());
     const fromAgent = options.from ? agents(options.from)?.[0] : undefined;
-    const result = await adoptSkill(await createContext(globalOptions().cwd, scope()), name, {
-      ...options, agent: fromAgent, legacy: !!options.legacy, agents: agents(options.agent),
+    const targetAgents = agents(options.agent);
+
+    if (options.batch) {
+      if (name) throw new SkillHubError('Pass either a Skill <name> or --batch, not both');
+      const scanned = await scanAdoptCandidates(context);
+      const requestedNames = options.select
+        ? new Set(options.select.split(',').map((item) => item.trim()).filter(Boolean))
+        : null;
+      const adoptable = scanned.groups.filter((group) => !group.alreadyLocked);
+      const chosenGroups = requestedNames
+        ? adoptable.filter((group) => requestedNames.has(group.name))
+        : adoptable.filter((group) => !group.conflict);
+      const skippedConflicts = !requestedNames ? adoptable.filter((group) => group.conflict) : [];
+
+      if (requestedNames) {
+        const foundNames = new Set(chosenGroups.map((group) => group.name));
+        const missing = [...requestedNames].filter((requested) => !foundNames.has(requested));
+        if (missing.length) throw new SkillHubError(`Untracked adoptable Skill(s) not found: ${missing.join(', ')}`);
+      }
+      if (!chosenGroups.length) {
+        output({ ...scanned, adopted: [], applied: false, dryRun: !!options.dryRun, skippedConflicts }, (data) => {
+          if (data.skippedConflicts.length) {
+            console.log(`Found ${data.skippedConflicts.length} same-name conflict(s) requiring explicit selection:`);
+            for (const conflictGroup of data.skippedConflicts) {
+              console.log(`  ${conflictGroup.name}: ${conflictGroup.variants.map((v) => `${v.primaryAgent}(${v.digest.slice(0, 14)}...)`).join(' vs ')}`);
+            }
+          } else {
+            console.log('No untracked Skills available to adopt.');
+          }
+        });
+        return;
+      }
+
+      const selections: BatchAdoptSelection[] = [];
+      for (const group of chosenGroups) {
+        if (group.conflict) {
+          const matched = fromAgent
+            ? group.variants.find((variant) => variant.locations.some((loc) => loc.agent === fromAgent && loc.legacy === Boolean(options.legacy)))
+            : undefined;
+          if (!matched) {
+            throw new SkillHubError(
+              `Skill ${group.name} has conflicting copies (${group.variants.map((v) => `${v.primaryAgent}:${v.digest.slice(0, 14)}`).join(' vs ')}); specify --from <agent> or adopt individually`,
+            );
+          }
+          selections.push({
+            name: group.name,
+            fromAgent: matched.primaryAgent,
+            legacy: matched.primaryLegacy,
+            expectedDigest: matched.digest,
+            ...(targetAgents && { agents: targetAgents }),
+          });
+        } else {
+          const variant = group.variants[0]!;
+          selections.push({
+            name: group.name,
+            fromAgent: variant.primaryAgent,
+            legacy: variant.primaryLegacy,
+            expectedDigest: variant.digest,
+            ...(targetAgents && { agents: targetAgents }),
+          });
+        }
+      }
+
+      const result = await adoptBatch(context, selections, { ...options, approve: options.approve });
+      output({ ...result, skippedConflicts }, (data) => {
+        console.log(`${data.applied ? 'Batch adopted' : 'Batch adopt preview'} ${data.adopted.length} Skill(s)`);
+        for (const item of data.adopted) {
+          console.log(`  ${item.skill.name} ← ${item.adoptedFrom.path} (${item.skill.digest.slice(0, 19)}...) -> ${item.skill.agents.join(', ')}`);
+          renderFindings(item.findings);
+        }
+        if (data.skippedConflicts.length) {
+          console.log(`  Skipped ${data.skippedConflicts.length} same-name conflict(s): ${data.skippedConflicts.map((g) => g.name).join(', ')}`);
+        }
+        for (const violation of data.policyViolations) console.log(`  Policy violation: ${violation}`);
+        renderChanges(data.changes);
+        console.log(`  Approval token: ${data.approvalToken}`);
+      });
+      if (!result.coverageComplete) process.exitCode = 1;
+      else if (result.policyFailed) process.exitCode = 2;
+      return;
+    }
+
+    if (!name) throw new SkillHubError('Provide a Skill <name> or use --batch to adopt all untracked Skills');
+    const result = await adoptSkill(context, name, {
+      ...options, agent: fromAgent, legacy: !!options.legacy, agents: targetAgents,
     });
     output(result, (data) => {
       console.log(`${data.applied ? 'Adopted' : 'Adopt preview'} ${data.skill.name} from ${data.adoptedFrom.path} (${data.skill.digest.slice(0, 19)}...)`);

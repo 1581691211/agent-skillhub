@@ -24,6 +24,11 @@ export { scanScope, markNameConflicts } from './inventory.js';
 export { agentIds, policySchema, severityThresholdSchema, type AgentId, type Scope, type Policy, type RiskThreshold } from './model.js';
 export type { Change } from './deployment.js';
 export { adoptSkill, setSkillAgents, removeUntrackedSkill, type AdoptOptions, type SyncAgentsOptions, type RemoveUntrackedOptions } from './manage.js';
+export {
+  scanAdoptCandidates, adoptBatch,
+  type AdoptVariantLocation, type AdoptCandidateVariant, type AdoptCandidateGroup, type AdoptSkippedItem,
+  type ScanAdoptCandidatesResult, type BatchAdoptSelection, type BatchAdoptOptions, type BatchAdoptMemberResult, type BatchAdoptResult,
+} from './batchAdopt.js';
 export { driftStrategies, inspectDrift, resolveDrift, type DriftStrategy, type InspectDriftOptions, type ResolveDriftOptions } from './drift.js';
 export { setSkillEnabled, listPresets, savePreset, deletePreset, applyPreset, type LifecycleOptions } from './lifecycle.js';
 export { versions } from './history.js';

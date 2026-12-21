@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Messages } from '../i18n.js';
+import { BatchAdoptModal } from '../components/BatchAdoptModal.js';
 import { SkillDetail } from './SkillDetail.js';
 import { filterSkills, groupSkills, statuses, type Inventory, type ProjectSummary, type Status } from './libraryModel.js';
 
@@ -16,6 +17,8 @@ export function LibraryView({ available, t }: { available: boolean; t: Messages 
   const [agent, setAgent] = useState('');
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchNotice, setBatchNotice] = useState<number | null>(null);
 
   useEffect(() => {
     if (!available) return;
@@ -50,12 +53,27 @@ export function LibraryView({ available, t }: { available: boolean; t: Messages 
   const visible = filtered.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
   const warnings = [...new Set([...(inventory?.warnings ?? []), ...(summary?.warnings ?? [])])];
   const pending = inventory?.pendingRecovery || summary?.pendingRecovery;
+  const lockedNames = useMemo(() => new Set(summary?.lock.skills.map(skill => skill.name) ?? []), [summary]);
+  const untrackedAdoptableCount = useMemo(
+    () => groups.filter(group => !lockedNames.has(group.name) && group.statuses.includes('untracked')).length,
+    [groups, lockedNames],
+  );
   const refresh = () => setRevision(value => value + 1);
 
   return <div className="library-workspace">
     {(pending || warnings.length > 0) && <div className="workspace-banner" role="alert">
       {pending && <strong><span aria-hidden="true">⚠</span> {t.recovery}</strong>}
       {warnings.length > 0 && <div><strong>{t.warnings}</strong><ul>{warnings.map(warning => <li key={warning}>{warning}</li>)}</ul></div>}
+    </div>}
+    {batchNotice !== null && <div className="coverage-banner risk-pass discover-success" role="status">
+      <span><strong>{t.batchAdoptSuccess}</strong> <span className="mono">{batchNotice}</span> {t.skillGroups}</span>
+      <button onClick={() => setBatchNotice(null)}>✕</button>
+    </div>}
+    {available && untrackedAdoptableCount > 0 && <div className="batch-adopt-banner">
+      <span>{t.batchAdoptPromptPrefix} <strong className="mono">{untrackedAdoptableCount}</strong> {t.batchAdoptPromptSuffix}</span>
+      <button className="primary" disabled={loading || pending} onClick={() => { setBatchNotice(null); setBatchOpen(true); }}>
+        {t.batchAdoptOpenBtn}
+      </button>
     </div>}
     <div className="library-panes">
       <main className="library-list" aria-label={t.library}>
@@ -100,5 +118,7 @@ export function LibraryView({ available, t }: { available: boolean; t: Messages 
       </main>
       <SkillDetail key={selected ?? ''} name={selected} revision={revision} t={t} onMutated={refresh} />
     </div>
+    <BatchAdoptModal open={batchOpen} onClose={() => setBatchOpen(false)}
+      onAdopted={(count) => { setBatchNotice(count); refresh(); }} t={t} />
   </div>;
 }

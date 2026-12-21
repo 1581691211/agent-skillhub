@@ -209,4 +209,31 @@ describe('Desktop service', () => {
     expect(data(await mockedService.readSkillFile({ name: 'sample', filePath: 'SKILL.md' })).content).toContain('First version');
     expect(data(await mockedService.verify({ frozen: true })).ok).toBe(true);
   });
+
+  test('supports scanAdoptCandidates and adoptBatch transactionally through DesktopService', async () => {
+    data(await service.addProject({ path: project }));
+    const one = join(project, '.agents', 'skills', 'untracked-one');
+    const two = join(project, '.claude', 'skills', 'untracked-two');
+    await Promise.all([mkdir(one, { recursive: true }), mkdir(two, { recursive: true })]);
+    await writeFile(join(one, 'SKILL.md'), '---\nname: untracked-one\ndescription: One\n---\nBody one\n');
+    await writeFile(join(two, 'SKILL.md'), '---\nname: untracked-two\ndescription: Two\n---\nBody two\n');
+
+    const scanned = data(await service.scanAdoptCandidates());
+    expect(scanned.summary.totalGroups).toBe(2);
+    expect(scanned.summary.conflictGroups).toBe(0);
+
+    const selections = scanned.groups.map(group => ({
+      name: group.name,
+      fromAgent: group.variants[0]!.primaryAgent,
+      expectedDigest: group.variants[0]!.digest,
+      agents: group.variants[0]!.defaultTargetAgents,
+    }));
+    const preview = data(await service.adoptBatch({ selections, dryRun: true }));
+    expect(preview.applied).toBe(false);
+    expect(preview.adopted).toHaveLength(2);
+
+    const applied = data(await service.adoptBatch({ selections, approve: preview.approvalToken, dryRun: false }));
+    expect(applied.applied).toBe(true);
+    expect(data(await service.verify({ frozen: true })).ok).toBe(true);
+  });
 });
