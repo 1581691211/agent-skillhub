@@ -1,16 +1,50 @@
-# SkillHub (v0.3.0 Desktop Beta)
+# Agent SkillHub (v0.3.2 Beta)
 
-Local-first, reproducible management for AI Agent Skills. Manage a project's Skills as locked dependencies, inspect their deployed content, and restore exact versions from another machine.
+**Review, lock, and roll back AI agent skills across Codex, Claude Code, Gemini CLI, and Antigravity.**
 
-[简体中文](README.zh-CN.md) · [Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md)
+[简体中文](README.zh-CN.md) · [Latest Release (Windows Beta)](https://github.com/1581691211/agent-skillhub/releases/latest) · [Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md) · [Verification](docs/verification.md)
 
-## Status
+## Download Desktop Beta (Windows x64)
 
-This is a locally tested CLI + Windows Desktop Beta. Codex, Claude Code, Gemini CLI and Antigravity are the managed targets. The source and Agent registry provider is the published [`skills@1.11.0`](https://github.com/vercel-labs/skills) SDK. Both the CLI and Electron Desktop GUI share `@skillhub/core` for real deployments, immutable cache, local ownership, version history, review decisions, security audits, and transaction recovery.
+No PowerShell or Node.js setup required for daily Skill management:
 
-## Quick start
+1. Download **`SkillHub-*-win32-x64.zip`** (and optional `SHA256SUMS.txt`) from [GitHub Releases](https://github.com/1581691211/agent-skillhub/releases/latest).
+2. Extract the archive to any folder.
+3. Double-click **`SkillHub.exe`** to open the desktop workbench (supports Chinese/English and Light/Dark/System themes).
 
-Requirements: Node.js 22.20 or later, pnpm 11.25, and Git for remote sources.
+## Screenshots
+
+| Library & Safe Markdown Inspector | Update Review, Approval Token & Unified Diff |
+| :---: | :---: |
+| ![Agent SkillHub Desktop Library & Detail](docs/assets/desktop-library.png) | ![Agent SkillHub Desktop Review & Diff](docs/assets/desktop-review.png) |
+
+## Why Agent SkillHub
+
+- **Reproducible project locks**: Pin GitHub commits and raw-byte SHA-256 tree digests in `skillhub.json` / `skillhub.lock.json`, cache immutable snapshots locally, and enforce exact workspace state in CI with `skillhub verify --frozen`.
+- **Safe update & risk review**: Preview bounded file diffs, new script/hook/network risk highlights, and builtin + optional Cisco Skill Scanner 2.3.3 findings before approving exact content tokens.
+- **Cross-Agent sync & WAL recovery**: Adopt existing untracked Skills in-place, sync one lock entry across Agents, quarantine with non-destructive `disable`/`enable` and presets, resolve local drift safely (`keep-local` / `restore-locked` / `fork-backup`), and recover interrupted writes via write-ahead journals.
+
+## Platform & Agent Matrix
+
+| Surface / Target | Current Status |
+| --- | --- |
+| **CLI (`skillhub`)** | Verified on Windows, macOS and Linux CI (Node.js 22 & 24); installable `.tgz` attached on Releases |
+| **Desktop GUI (Windows x64)** | Published portable `SkillHub.exe` Beta with live Electron E2E smoke checks |
+| **Desktop GUI (macOS / Linux)** | Build & service tests verified in CI; native desktop packaging planned |
+| **Managed Agents** | Codex, Claude Code, Gemini CLI, Antigravity (backed by [`skills@1.11.0`](https://github.com/vercel-labs/skills) SDK) |
+
+## CLI & Developer Quick Start
+
+Requirements for CLI / source builds: Node.js 22.20+, pnpm 11.25, and Git for remote sources.
+
+Install the standalone CLI tarball from [Releases](https://github.com/1581691211/agent-skillhub/releases/latest):
+
+```sh
+npm install -g ./skillhub-cli-0.3.2.tgz
+skillhub --version
+```
+
+Or run from source:
 
 ```sh
 pnpm install --frozen-lockfile

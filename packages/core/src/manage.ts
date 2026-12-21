@@ -1,17 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { exceedsThreshold, SCANNER_VERSION } from '@skillhub/scanner';
+import { SCANNER_VERSION } from '@skillhub/scanner';
 import { auditTree, type ScanOptions } from './audit.js';
 import { type Context } from './context.js';
 import { planDeployment } from './deployment.js';
 import { conflict, SkillHubError } from './errors.js';
-import { assertSafeDirectory, readTree, statOrNone, validateName, writeTree } from './files.js';
+import { assertSafeDirectory, atomicText, digestAt, readTree, stableJson, statOrNone, validateName, writeTree } from './files.js';
 import { recordVersion } from './history.js';
 import { scanScope } from './inventory.js';
 import { readProject, serializeProject } from './metadata.js';
 import { type AgentId, type LockedSkill } from './model.js';
 import { execute, setLocked, uniqueAgents } from './operations.js';
+import { evaluateMutationPolicy } from './policy.js';
 import { parseSkill } from './skill.js';
 import { cacheTree, getLockedTree } from './store.js';
 import { applyTransaction } from './transaction.js';
@@ -73,8 +74,8 @@ export async function adoptSkill(context: Context, name: string, options: AdoptO
     setLocked(project.manifest, project.lock, locked);
     const plan = await planDeployment(context, project.lock.skills, project.state, new Set([name]), true);
     const scan = await auditTree(tree, name, options);
-    const policyFailed = exceedsThreshold(scan.findings, options.failOn ?? 'none');
-    const applied = !options.dryRun && !policyFailed && scan.complete;
+    const gate = evaluateMutationPolicy(project.manifest.policy, [{ name, source: locked.source, findings: scan.findings, complete: scan.complete }], options.failOn);
+    const applied = !options.dryRun && gate.allowed;
     if (applied) {
       await cacheTree(context, tree);
       recordVersion(plan.state, locked, 'adopt');
@@ -84,8 +85,9 @@ export async function adoptSkill(context: Context, name: string, options: AdoptO
       skill: locked,
       adoptedFrom: { agent: selected.agent, path: selected.path, legacy: selected.legacy },
       dryRun: !!options.dryRun,
-      coverageComplete: scan.complete,
-      policyFailed,
+      coverageComplete: gate.coverageComplete,
+      policyFailed: gate.policyFailed,
+      policyViolations: gate.policyViolations,
       applied,
       changes: plan.changes,
       scannerVersion: SCANNER_VERSION,
@@ -105,11 +107,11 @@ export async function setSkillAgents(context: Context, name: string, targetAgent
     if (!existing) throw new SkillHubError(`Skill is not in the lockfile: ${name}`);
     const tree = await getLockedTree(context, existing, options.offline ?? false);
     const scan = await auditTree(tree, name, options);
-    const policyFailed = exceedsThreshold(scan.findings, options.failOn ?? 'none');
     const updated: LockedSkill = { ...existing, agents: nextAgents };
+    const gate = evaluateMutationPolicy(project.manifest.policy, [{ name, source: updated.source, findings: scan.findings, complete: scan.complete }], options.failOn);
     setLocked(project.manifest, project.lock, updated);
     const plan = await planDeployment(context, project.lock.skills, project.state, new Set([name]), !!options.adopt);
-    const applied = !options.dryRun && !policyFailed && scan.complete;
+    const applied = !options.dryRun && gate.allowed;
     if (applied) {
       await cacheTree(context, tree);
       recordVersion(plan.state, updated, 'sync');
@@ -119,8 +121,9 @@ export async function setSkillAgents(context: Context, name: string, targetAgent
       skill: updated,
       previousAgents: existing.agents,
       dryRun: !!options.dryRun,
-      coverageComplete: scan.complete,
-      policyFailed,
+      coverageComplete: gate.coverageComplete,
+      policyFailed: gate.policyFailed,
+      policyViolations: gate.policyViolations,
       applied,
       changes: plan.changes,
       scannerVersion: SCANNER_VERSION,
@@ -167,15 +170,48 @@ export async function removeUntrackedSkill(context: Context, name: string, optio
 
     let backupPath: string | null = null;
     if (!options.dryRun) {
-      if (backup) {
-        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-        backupPath = join(context.dataHome, 'backups', `removed-${name}-${stamp}-${randomUUID().slice(0, 8)}`);
-        await mkdir(dirname(backupPath), { recursive: true });
-        await writeTree(backupPath, tree);
-        const verified = await readTree(backupPath);
-        if (verified.digest !== tree.digest) conflict(`Backup verification failed before deletion: ${backupPath}`);
+      const txId = randomUUID();
+      const staging = join(dirname(target.path), `.skillhub-rm-${txId}`);
+      const stagedTarget = join(staging, name);
+      const journalFile = join(context.stateDir, `untracked-removal-${txId}.json`);
+      await assertSafeDirectory(context.root, staging);
+      await mkdir(staging, { recursive: true });
+      if (await digestAt(target.path) !== tree.digest) {
+        await rm(staging, { recursive: true, force: true });
+        conflict(`Untracked Skill changed before removal: ${target.path}`);
       }
-      await rm(target.path, { recursive: true });
+      await rename(target.path, stagedTarget);
+      let moved = true;
+      try {
+        const movedTree = await readTree(stagedTarget);
+        if (movedTree.digest !== tree.digest) {
+          await rename(stagedTarget, target.path);
+          moved = false;
+          conflict(`Untracked Skill changed during removal: ${target.path}`);
+        }
+        if (backup) {
+          const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+          backupPath = join(context.dataHome, 'backups', `removed-${name}-${stamp}-${txId.slice(0, 8)}`);
+        }
+        await atomicText(journalFile, stableJson({ id: txId, phase: 'staged', targetPath: target.path, stagedTarget, backupPath, digest: tree.digest }));
+        if (backupPath) {
+          await mkdir(dirname(backupPath), { recursive: true });
+          await writeTree(backupPath, movedTree);
+          const verified = await readTree(backupPath);
+          if (verified.digest !== tree.digest) conflict(`Backup verification failed before deletion: ${backupPath}`);
+        }
+        await atomicText(journalFile, stableJson({ id: txId, phase: 'committed', targetPath: target.path, stagedTarget, backupPath, digest: tree.digest }));
+        moved = false;
+        await rm(staging, { recursive: true, force: true });
+        await atomicText(journalFile, null);
+      } catch (error) {
+        if (moved && await statOrNone(stagedTarget) && !await statOrNone(target.path)) {
+          await rename(stagedTarget, target.path).catch(() => undefined);
+        }
+        await rm(staging, { recursive: true, force: true }).catch(() => undefined);
+        await atomicText(journalFile, null).catch(() => undefined);
+        throw error;
+      }
     }
     return {
       name,

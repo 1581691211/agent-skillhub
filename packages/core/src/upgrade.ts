@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { exceedsThreshold, type Finding } from '@skillhub/scanner';
 import { auditTree, compareFindings, summarizeRiskHighlights, type RiskHighlight, type ScanOptions, type TreeAudit } from './audit.js';
 import { type Context } from './context.js';
 import { planDeployment } from './deployment.js';
@@ -10,7 +9,7 @@ import { historicalVersion, recordVersion, sameVersion } from './history.js';
 import { readProject, serializeProject } from './metadata.js';
 import { refSchema, type LockedSkill, type Review } from './model.js';
 import { execute, setLocked } from './operations.js';
-import { evaluateSourcePolicy, strictestThreshold } from './policy.js';
+import { evaluateMutationPolicy } from './policy.js';
 import { acquireSkill } from './sources.js';
 import { cacheTree, getLockedTree } from './store.js';
 import { applyTransaction } from './transaction.js';
@@ -64,18 +63,24 @@ async function prepare(context: Context, before: LockedSkill, after: LockedSkill
 
 async function applyChanges(context: Context, project: Awaited<ReturnType<typeof readProject>>, entries: VersionChange[], operation: 'update' | 'rollback', options: UpgradeOptions) {
   const policy = project.manifest.policy;
-  const effectiveFailOn = strictestThreshold(policy?.maxSeverity, options.failOn);
+  const gate = evaluateMutationPolicy(
+    policy,
+    entries.map((entry) => ({
+      name: entry.after.name,
+      source: entry.after.source,
+      findings: entry.newAudit.findings,
+      complete: entry.oldAudit.complete && entry.newAudit.complete,
+    })),
+    options.failOn,
+  );
+  const effectiveFailOn = gate.effectiveFailOn;
   const effectiveOptions: UpgradeOptions = { ...options, failOn: effectiveFailOn, requireReview: options.requireReview || policy?.requireReview };
   for (const entry of entries) setLocked(project.manifest, project.lock, entry.after);
   const plan = await planDeployment(context, project.lock.skills, project.state, new Set(entries.map((entry) => entry.after.name)), options.adopt);
-  const coverageComplete = entries.every((entry) => entry.oldAudit.complete && entry.newAudit.complete);
-  const findings: Finding[] = entries.flatMap((entry) => entry.newAudit.findings);
-  const policyViolations = entries.flatMap((entry) => evaluateSourcePolicy(policy, entry.after.source, entry.after.name));
-  const policyFailed = policyViolations.length > 0 || exceedsThreshold(findings, effectiveFailOn);
   const approvalToken = reviewToken(operation, entries, effectiveOptions);
   if (options.approve && options.approve !== approvalToken) conflict('Approval token is stale or belongs to a different version, scanner or policy');
   if (!options.dryRun && effectiveOptions.requireReview && !options.approve) conflict('Preview this operation and supply its approval token with --approve');
-  const applied = !options.dryRun && coverageComplete && !policyFailed;
+  const applied = !options.dryRun && gate.allowed;
   if (applied) {
     for (const entry of entries) {
       recordVersion(plan.state, entry.before, 'baseline');
@@ -84,7 +89,7 @@ async function applyChanges(context: Context, project: Awaited<ReturnType<typeof
     }
     await applyTransaction(context, plan.steps, project.snapshot, serializeProject(project.manifest, project.lock, plan.state));
   }
-  return { operation, dryRun: !!options.dryRun, applied, coverageComplete, policyFailed, policyViolations, approvalToken, changes: plan.changes, versions: entries };
+  return { operation, dryRun: !!options.dryRun, applied, coverageComplete: gate.coverageComplete, policyFailed: gate.policyFailed, policyViolations: gate.policyViolations, approvalToken, changes: plan.changes, versions: entries };
 }
 
 export async function update(context: Context, name: string | undefined, options: UpdateOptions = {}) {
@@ -118,8 +123,13 @@ export async function rollback(context: Context, name: string, options: Rollback
     const before = project.lock.skills.find((skill) => skill.name === name);
     if (!before) throw new SkillHubError(`Skill is not locked: ${name}`);
     const historical = historicalVersion(project.state, before, options.to);
-    // Preserve the current deployment targets when restoring a past content version.
-    const after = { ...historical.skill, agents: [...before.agents] };
+    // Preserve current deployment targets AND current enabled/disabled quarantine state when rolling back content.
+    const { enabled: _historicalEnabled, ...historicalRest } = historical.skill;
+    const after: LockedSkill = {
+      ...historicalRest,
+      agents: [...before.agents],
+      ...(before.enabled === false && { enabled: false }),
+    };
     const oldTree = await getLockedTree(context, before, !!options.offline);
     const newTree = await getLockedTree(context, after, !!options.offline);
     const entry = await prepare(context, before, after, oldTree, newTree, options);

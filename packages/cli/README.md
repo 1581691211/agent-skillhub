@@ -1,4 +1,4 @@
-# SkillHub CLI 0.2.0 Alpha
+# Agent SkillHub CLI 0.3.2
 
 Manage fixed-version AI Agent Skills with a local project manifest, lockfile, and recoverable deployments. Requires Node.js 22.20+ and Git for remote sources.
 

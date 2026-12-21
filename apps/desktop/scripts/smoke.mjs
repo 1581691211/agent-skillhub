@@ -51,6 +51,22 @@ try {
   assert.equal(installed.applied, true, 'Core must apply the fixture installation');
   assert.equal((await verify(context, 'high')).ok, true, 'Core must verify the installed skill');
   assert.equal((await projectSummary(context)).lock.skills[0]?.name, 'desktop-smoke');
+  if (process.env.SKILLHUB_DESKTOP_SMOKE_SCREENSHOTS) {
+    await writeFile(join(source, 'SKILL.md'), [
+      '---',
+      'name: desktop-smoke',
+      'description: Portable desktop smoke fixture',
+      '---',
+      '# Desktop smoke preview',
+      '',
+      '**Safe Markdown** with reviewed update changes.',
+      '',
+      '## Added checklist',
+      '- Verify exact SHA-256 tree digest before deployment',
+      '- Review unified patch and risk delta with approval token',
+      '',
+    ].join('\n'));
+  }
   await writeFile(join(home, 'desktop.json'), JSON.stringify({
     projects: [context.root],
     activeProjectPath: context.root,

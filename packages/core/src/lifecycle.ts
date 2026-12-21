@@ -1,4 +1,4 @@
-import { exceedsThreshold, SCANNER_VERSION, type Finding } from '@skillhub/scanner';
+import { SCANNER_VERSION, type Finding } from '@skillhub/scanner';
 import { auditTree, type ScanOptions } from './audit.js';
 import { type Context } from './context.js';
 import { planDeployment } from './deployment.js';
@@ -8,6 +8,7 @@ import { recordVersion } from './history.js';
 import { readProject, serializeProject } from './metadata.js';
 import { type LockedSkill } from './model.js';
 import { execute, setLocked } from './operations.js';
+import { evaluateMutationPolicy, type PolicySubject } from './policy.js';
 import { cacheTree, getLockedTree } from './store.js';
 import { applyTransaction } from './transaction.js';
 
@@ -40,11 +41,14 @@ export async function setSkillEnabled(context: Context, name: string, enabled: b
     let findings: Finding[] = [];
     let coverageComplete = true;
     let policyFailed = false;
+    let policyViolations: string[] = [];
     if (enabled) {
       const scan = await auditTree(tree, name, options);
       findings = scan.findings;
-      coverageComplete = scan.complete;
-      policyFailed = exceedsThreshold(findings, options.failOn ?? 'none');
+      const gate = evaluateMutationPolicy(project.manifest.policy, [{ name, source: nextLocked.source, findings, complete: scan.complete }], options.failOn);
+      coverageComplete = gate.coverageComplete;
+      policyFailed = gate.policyFailed;
+      policyViolations = gate.policyViolations;
     }
     const applied = !options.dryRun && coverageComplete && !policyFailed;
     if (applied) {
@@ -59,6 +63,7 @@ export async function setSkillEnabled(context: Context, name: string, enabled: b
       dryRun: !!options.dryRun,
       coverageComplete,
       policyFailed,
+      policyViolations,
       applied,
       changes: plan.changes,
       findings,
@@ -130,6 +135,7 @@ export async function applyPreset(context: Context, presetName: string, options:
 
     const trees = new Map<string, Awaited<ReturnType<typeof getLockedTree>>>();
     const findings: Array<{ name: string; findings: Finding[]; complete: boolean }> = [];
+    const subjects: PolicySubject[] = [];
     const updated: Array<{ skill: LockedSkill; enabled: boolean; changed: boolean }> = [];
 
     for (const existing of [...project.lock.skills]) {
@@ -137,19 +143,19 @@ export async function applyPreset(context: Context, presetName: string, options:
       const changed = (existing.enabled !== false) !== enabled;
       const tree = await getLockedTree(context, existing, options.offline ?? false);
       trees.set(existing.name, tree);
+      const next = withEnabled(existing, enabled);
       if (enabled) {
         const scan = await auditTree(tree, existing.name, options);
         findings.push({ name: existing.name, findings: scan.findings, complete: scan.complete });
+        subjects.push({ name: existing.name, source: next.source, findings: scan.findings, complete: scan.complete });
       }
-      const next = withEnabled(existing, enabled);
       setLocked(project.manifest, project.lock, next);
       updated.push({ skill: next, enabled, changed });
     }
 
     const plan = await planDeployment(context, project.lock.skills, project.state, undefined, !!options.adopt);
-    const coverageComplete = findings.every((entry) => entry.complete);
-    const policyFailed = findings.some((entry) => exceedsThreshold(entry.findings, options.failOn ?? 'none'));
-    const applied = !options.dryRun && coverageComplete && !policyFailed;
+    const gate = evaluateMutationPolicy(project.manifest.policy, subjects, options.failOn);
+    const applied = !options.dryRun && gate.allowed;
     if (applied) {
       for (const tree of trees.values()) await cacheTree(context, tree);
       for (const item of updated) {
@@ -162,8 +168,9 @@ export async function applyPreset(context: Context, presetName: string, options:
       enabled: updated.filter((item) => item.enabled).map((item) => item.skill.name),
       disabled: updated.filter((item) => !item.enabled).map((item) => item.skill.name),
       dryRun: !!options.dryRun,
-      coverageComplete,
-      policyFailed,
+      coverageComplete: gate.coverageComplete,
+      policyFailed: gate.policyFailed,
+      policyViolations: gate.policyViolations,
       applied,
       changes: plan.changes,
       findings,

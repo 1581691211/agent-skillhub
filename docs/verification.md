@@ -1,5 +1,18 @@
 # Verification history
 
+## v0.3.2 Desktop Beta reliability & release hardening verification
+
+Verified locally on Windows (Node.js 24.16.0, pnpm 11.25.0, Electron 45.8.2) and via three-OS GitHub Actions CI (`ubuntu-latest`, `windows-latest`, `macos-latest` × Node.js 22 & 24).
+
+| Check | Result |
+| --- | --- |
+| Clean TypeScript composite build (`tsc -b --force`) | Pass |
+| Desktop unit & service tests (`pnpm desktop:test`) | 28/28 pass (7 test files) |
+| Core + CLI E2E suite (`pnpm test`: `tests/mvp.test.ts` + `tests/v031.test.ts`) | 31/31 local pass (including unified policy gate across all mutation paths, disabled rollback invariance, and version sync check; 3 opt-in network/Cisco tests skipped) |
+| Windows portable packaging & live Electron smoke (`pnpm desktop:pack` + `smoke.mjs --exe .../SkillHub.exe`) | Pass (`packaged: true`, 25/25 checks, 0 errors) |
+| Real Electron GUI screenshot capture (`docs/assets/desktop-library.png`, `desktop-review.png`) | Pass (27/27 smoke checks, 0 errors) |
+| Automated release workflow (`.github/workflows/release.yml`) | Tag-triggered 3-OS verify + Windows portable ZIP + CLI `.tgz` + `SHA256SUMS.txt` + build provenance attestation |
+
 ## v0.3.1 Desktop Beta governance & lifecycle verification
 
 Verified locally on Windows with Node.js 24.16.0, pnpm 11.25.0 and Electron 45.8.2.

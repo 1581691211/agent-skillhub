@@ -10,7 +10,7 @@ import { assertSafeDirectory, readTree, validateName, type SkillTree } from './f
 import { scanScope } from './inventory.js';
 import { readProject, serializeProject } from './metadata.js';
 import { emptyLock, emptyManifest, emptyState, physicalAgents, type AgentId, type RiskThreshold } from './model.js';
-import { evaluateSourcePolicy, strictestThreshold } from './policy.js';
+import { evaluateMutationPolicy, evaluateSourcePolicy, strictestThreshold } from './policy.js';
 import { parseSkill } from './skill.js';
 import { acquireSkill, parseSourceInput } from './sources.js';
 import { cacheTree, getLockedTree, readObject } from './store.js';
@@ -30,7 +30,7 @@ export { versions } from './history.js';
 export { update, rollback, checkUpdates, type UpdateOptions, type RollbackOptions, type CheckUpdatesOptions, type UpdateCheckEntry } from './upgrade.js';
 export { audit, auditSarif, writeAuditReport, summarizeRiskHighlights, type AuditReport, type ScanOptions, type RiskHighlight } from './audit.js';
 export { importVercelLock, type ImportOptions } from './migrate.js';
-export { getPolicy, updatePolicy, evaluateSourcePolicy, strictestThreshold } from './policy.js';
+export { getPolicy, updatePolicy, evaluateSourcePolicy, evaluateMutationPolicy, strictestThreshold, type PolicySubject, type PolicyGateResult } from './policy.js';
 
 interface MutationOptions extends ScanOptions { dryRun?: boolean; adopt?: boolean }
 interface AddOptions extends MutationOptions { skill?: string; ref?: string; agents?: AgentId[]; offline?: boolean }
@@ -76,15 +76,14 @@ export async function addSkill(context: Context, input: string, options: AddOpti
     const plan = await planDeployment(context, project.lock.skills, project.state, new Set([locked.name]), options.adopt);
     const scan = await auditTree(tree, locked.name, options);
     const findings = scan.findings;
-    const effectiveFailOn = strictestThreshold(project.manifest.policy?.maxSeverity, options.failOn);
-    const policyViolations = evaluateSourcePolicy(project.manifest.policy, locked.source, locked.name);
-    const policyFailed = policyViolations.length > 0 || exceedsThreshold(findings, effectiveFailOn);
-    if (!options.dryRun && !policyFailed && scan.complete) {
+    const gate = evaluateMutationPolicy(project.manifest.policy, [{ name: locked.name, source: locked.source, findings, complete: scan.complete }], options.failOn);
+    const applied = !options.dryRun && gate.allowed;
+    if (applied) {
       await cacheTree(context, tree);
       recordVersion(plan.state, locked, 'install');
       await applyTransaction(context, plan.steps, project.snapshot, serializeProject(project.manifest, project.lock, plan.state));
     }
-    return { skill: locked, dryRun: !!options.dryRun, coverageComplete: scan.complete, policyFailed, policyViolations, applied: !options.dryRun && !policyFailed && scan.complete, changes: plan.changes, scannerVersion: SCANNER_VERSION, findings, audit: scan };
+    return { skill: locked, dryRun: !!options.dryRun, coverageComplete: gate.coverageComplete, policyFailed: gate.policyFailed, policyViolations: gate.policyViolations, applied, changes: plan.changes, scannerVersion: SCANNER_VERSION, findings, audit: scan };
   });
 }
 
@@ -95,15 +94,20 @@ export async function restore(context: Context, options: RestoreOptions = {}) {
     const plan = await planDeployment(context, project.lock.skills, project.state, undefined, options.adopt);
     // Validate every source before mutating any Agent directory. Keep at most one tree in memory.
     const findings = [];
+    const subjects = [];
+    const trees = new Map<string, SkillTree>();
     for (const skill of project.lock.skills) {
       const tree = await getLockedTree(context, skill, options.offline ?? false);
+      if (skill.enabled === false) continue;
       const scan = await auditTree(tree, skill.name, options);
       findings.push({ name: skill.name, findings: scan.findings, complete: scan.complete, audit: scan });
-      if (!options.dryRun) await cacheTree(context, tree);
+      subjects.push({ name: skill.name, source: skill.source, findings: scan.findings, complete: scan.complete });
+      if (!options.dryRun) trees.set(skill.name, tree);
     }
-    const policyFailed = findings.some((entry) => exceedsThreshold(entry.findings, options.failOn ?? 'none'));
-    const coverageComplete = findings.every((entry) => entry.complete);
-    if (!options.dryRun && !policyFailed && coverageComplete) {
+    const gate = evaluateMutationPolicy(project.manifest.policy, subjects, options.failOn);
+    const applied = !options.dryRun && gate.allowed;
+    if (applied) {
+      for (const tree of trees.values()) await cacheTree(context, tree);
       for (const skill of project.lock.skills) recordVersion(plan.state, skill, 'restore');
       const after = serializeProject(project.manifest, project.lock, plan.state);
       // Frozen recovery preserves the exact committed metadata, including JSON formatting.
@@ -111,7 +115,7 @@ export async function restore(context: Context, options: RestoreOptions = {}) {
       after.lock = project.snapshot.lock;
       await applyTransaction(context, plan.steps, project.snapshot, after);
     }
-    return { dryRun: !!options.dryRun, frozen: true, coverageComplete, policyFailed, applied: !options.dryRun && !policyFailed && coverageComplete, changes: plan.changes, scannerVersion: SCANNER_VERSION, findings };
+    return { dryRun: !!options.dryRun, frozen: true, coverageComplete: gate.coverageComplete, policyFailed: gate.policyFailed, policyViolations: gate.policyViolations, applied, changes: plan.changes, scannerVersion: SCANNER_VERSION, findings };
   });
 }
 

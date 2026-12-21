@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { exceedsThreshold, SCANNER_VERSION } from '@skillhub/scanner';
+import { SCANNER_VERSION } from '@skillhub/scanner';
 import { auditTree, compareFindings, summarizeRiskHighlights, type ScanOptions } from './audit.js';
 import { type Context } from './context.js';
 import { type Change } from './deployment.js';
@@ -13,6 +13,7 @@ import { scanScope, type InventoryItem } from './inventory.js';
 import { readProject, serializeProject } from './metadata.js';
 import { physicalAgent, physicalAgents, type AgentId, type LockedSkill, type State } from './model.js';
 import { execute, setLocked } from './operations.js';
+import { evaluateMutationPolicy } from './policy.js';
 import { parseSkill } from './skill.js';
 import { cacheTree, getLockedTree } from './store.js';
 import { applyTransaction, targetDigest, type Step } from './transaction.js';
@@ -92,11 +93,7 @@ export async function resolveDrift(context: Context, name: string, strategy: Dri
     const nextState: State = { ...project.state, deployments: [...project.state.deployments], history: [...project.state.history] };
     let nextLocked: LockedSkill = locked;
     let backupPath: string | null = null;
-    const threshold = options.failOn ?? 'none';
-
     const activeAudit = strategy === 'keep-local' ? diskAudit : lockedAudit;
-    const coverageComplete = activeAudit.complete;
-    const policyFailed = exceedsThreshold(activeAudit.findings, threshold);
 
     if (strategy === 'restore-locked' || strategy === 'fork-backup') {
       const requestedAgents = locked.agents.filter((item) => physicalAgent(item, context.scope) === drifted.agent);
@@ -157,7 +154,8 @@ export async function resolveDrift(context: Context, name: string, strategy: Dri
       nextState.deployments.sort((a, b) => a.name.localeCompare(b.name, 'en') || a.agent.localeCompare(b.agent, 'en'));
     }
 
-    const applied = !options.dryRun && coverageComplete && !policyFailed;
+    const gate = evaluateMutationPolicy(project.manifest.policy, [{ name, source: nextLocked.source, findings: activeAudit.findings, complete: activeAudit.complete }], options.failOn);
+    const applied = !options.dryRun && gate.allowed;
     if (applied) {
       await cacheTree(context, lockedTree);
       await cacheTree(context, diskTree);
@@ -180,8 +178,9 @@ export async function resolveDrift(context: Context, name: string, strategy: Dri
       skill: nextLocked,
       backupPath,
       dryRun: !!options.dryRun,
-      coverageComplete,
-      policyFailed,
+      coverageComplete: gate.coverageComplete,
+      policyFailed: gate.policyFailed,
+      policyViolations: gate.policyViolations,
       applied,
       changes,
       diff,

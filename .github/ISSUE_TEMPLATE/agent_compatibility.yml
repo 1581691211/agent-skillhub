@@ -1,0 +1,25 @@
+name: Agent Compatibility
+description: Request or report compatibility for an AI coding Agent
+labels: ["agent-compatibility"]
+body:
+  - type: input
+    id: agent
+    attributes:
+      label: Agent Name & Version
+      placeholder: "e.g., Cursor 1.x / Windsurf / Cline / Codex / Claude Code / Gemini CLI / Antigravity"
+    validations:
+      required: true
+  - type: textarea
+    id: paths
+    attributes:
+      label: Observed Project & User Skill Directories
+      placeholder: "Project: .agents/skills\nUser: ~/.example/skills"
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Behavior & Edge Cases
+      description: Does the Agent read shared `.agents/skills`, symlinks, or custom frontmatter fields?
+    validations:
+      required: true

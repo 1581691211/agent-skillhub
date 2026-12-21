@@ -1,5 +1,6 @@
 import { app, type BrowserWindow } from 'electron';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 // Invoked only by the opt-in smoke launcher, using the real renderer and IPC.
@@ -95,6 +96,13 @@ export async function runDesktopSmoke(window: BrowserWindow, rendererFile: strin
           preview.querySelectorAll('.markdown-blocked').length === 2 &&
           !preview.querySelector('img, a[href], [data-smoke-html]');
       })()`);
+    const shotDir = process.env.SKILLHUB_DESKTOP_SMOKE_SCREENSHOTS;
+    if (shotDir) {
+      await mkdir(shotDir, { recursive: true });
+      await delay(250);
+      const libraryShot = await window.webContents.capturePage();
+      await writeFile(join(shotDir, 'desktop-library.png'), libraryShot.toPNG());
+    }
 
     await navigate('Projects');
     await waitFor('Projects shows initialized workspace and locked skill',
@@ -108,6 +116,14 @@ export async function runDesktopSmoke(window: BrowserWindow, rendererFile: strin
       "Boolean(document.querySelector('.review-timeline li time[datetime]')) && " +
       "document.querySelector('.review-timeline .location-heading strong')?.textContent === 'Install' && " +
       "document.querySelector('.review-timeline .chip')?.textContent === 'Current version'");
+    if (shotDir) {
+      await click('.review-targets .project-actions button.primary');
+      await waitFor('Review preview ready for screenshot',
+        "Boolean(document.querySelector('.review-sticky .review-token .copy-value'))");
+      await delay(250);
+      const reviewShot = await window.webContents.capturePage();
+      await writeFile(join(shotDir, 'desktop-review.png'), reviewShot.toPNG());
+    }
 
     await navigate('Audit');
     await select('.audit-view .audit-filters select', skillName);

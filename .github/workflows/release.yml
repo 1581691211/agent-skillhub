@@ -1,0 +1,115 @@
+name: Release
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: [22, 24]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm typecheck
+      - run: pnpm desktop:build
+      - run: pnpm desktop:test
+      - run: pnpm test
+
+  publish:
+    needs: verify
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm run build
+      - name: Install Electron runtime and build Windows portable package
+        shell: pwsh
+        run: |
+          pnpm --filter @skillhub/desktop exec node node_modules/electron/install.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm desktop:pack
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Smoke test packaged SkillHub.exe
+        shell: pwsh
+        run: |
+          node apps/desktop/scripts/smoke.mjs --exe apps/desktop/release/SkillHub-win32-x64/SkillHub.exe
+      - name: Assemble release archives, CLI tarball and SHA256SUMS
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v' + (node -p "require('./package.json').version") + '-manual' }
+          $out = Join-Path $env:RUNNER_TEMP 'release-assets'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+
+          $zipName = "SkillHub-$tag-win32-x64.zip"
+          $zipPath = Join-Path $out $zipName
+          Compress-Archive -Path 'apps\desktop\release\SkillHub-win32-x64' -DestinationPath $zipPath -CompressionLevel Optimal
+
+          pnpm --filter @skillhub/cli pack --pack-destination $out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $tgz = Get-ChildItem -LiteralPath $out -Filter '*.tgz' | Select-Object -First 1
+
+          # Independent CLI tarball smoke test
+          $smoke = Join-Path $env:RUNNER_TEMP 'cli-release-smoke'
+          $installDir = Join-Path $smoke 'install'
+          New-Item -ItemType Directory -Force -Path $installDir | Out-Null
+          npm install --prefix $installDir --ignore-scripts --no-audit --no-fund $tgz.FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $cli = Join-Path $installDir 'node_modules/@skillhub/cli/dist/skillhub.js'
+          $ver = (node $cli --version).Trim()
+          $pkgVer = (node -p "require('./package.json').version").Trim()
+          if ($ver -ne $pkgVer) { throw "CLI version $ver != package version $pkgVer" }
+
+          $sums = @($zipPath, $tgz.FullName) | ForEach-Object {
+            $h = (Get-FileHash -Algorithm SHA256 -LiteralPath $_).Hash.ToLowerInvariant()
+            "$h  $(Split-Path -Leaf $_)"
+          }
+          Set-Content -Path (Join-Path $out 'SHA256SUMS.txt') -Value ($sums -join "`n") -Encoding UTF8
+          "OUT_DIR=$out" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "ZIP_NAME=$zipName" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "TGZ_NAME=$($tgz.Name)" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            ${{ env.OUT_DIR }}/${{ env.ZIP_NAME }}
+            ${{ env.OUT_DIR }}/${{ env.TGZ_NAME }}
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $isPre = $env:RELEASE_TAG -match '-'
+          $args = @(
+            'release', 'create', $env:RELEASE_TAG,
+            (Join-Path $env:OUT_DIR $env:ZIP_NAME),
+            (Join-Path $env:OUT_DIR $env:TGZ_NAME),
+            (Join-Path $env:OUT_DIR 'SHA256SUMS.txt'),
+            '--title', "Agent SkillHub $env:RELEASE_TAG",
+            '--generate-notes'
+          )
+          if ($isPre) { $args += '--prerelease' }
+          gh @args
+        shell: pwsh

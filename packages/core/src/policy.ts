@@ -1,3 +1,4 @@
+import { exceedsThreshold, type Finding } from '@skillhub/scanner';
 import { type Context } from './context.js';
 import { SkillHubError } from './errors.js';
 import { readProject, serializeProject } from './metadata.js';
@@ -40,6 +41,41 @@ export function evaluateSourcePolicy(policy: Policy | undefined, source: Source,
     violations.push(`Policy violation (${name}): GitHub repo '${source.repo}' is not in allowedRepos`);
   }
   return violations;
+}
+
+export interface PolicySubject {
+  name: string;
+  source: Source;
+  findings: readonly Finding[];
+  complete: boolean;
+}
+
+export interface PolicyGateResult {
+  effectiveFailOn: RiskThreshold;
+  coverageComplete: boolean;
+  policyViolations: string[];
+  policyFailed: boolean;
+  allowed: boolean;
+}
+
+/** Single unified Policy-as-Code gate enforced by all mutating/deploying Core operations. */
+export function evaluateMutationPolicy(
+  policy: Policy | undefined,
+  subjects: readonly PolicySubject[],
+  requestedFailOn?: RiskThreshold,
+): PolicyGateResult {
+  const effectiveFailOn = strictestThreshold(policy?.maxSeverity, requestedFailOn);
+  const coverageComplete = subjects.every((subject) => subject.complete);
+  const policyViolations = subjects.flatMap((subject) => evaluateSourcePolicy(policy, subject.source, subject.name));
+  const severityExceeded = subjects.some((subject) => exceedsThreshold(subject.findings, effectiveFailOn));
+  const policyFailed = policyViolations.length > 0 || severityExceeded;
+  return {
+    effectiveFailOn,
+    coverageComplete,
+    policyViolations,
+    policyFailed,
+    allowed: coverageComplete && !policyFailed,
+  };
 }
 
 export async function getPolicy(context: Context) {

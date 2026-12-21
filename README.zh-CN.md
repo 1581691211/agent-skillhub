@@ -1,12 +1,48 @@
-# SkillHub v0.3.0 Desktop Beta
+# Agent SkillHub (v0.3.2 Beta)
 
-本地优先的跨 Agent Skills 管理工具。通过可移植的配置、固定版本锁文件和实际部署状态，让个人开发者与团队能够复现 AI Agent 的能力环境。
+**面向 Codex、Claude Code、Gemini CLI 与 Antigravity 的跨 Agent Skills 工作台：审查变更、锁定版本、策略守卫与一键回滚。**
 
-[English](README.md) · [架构](docs/architecture.md) · [开发路线](docs/roadmap.md)
+[English](README.md) · [下载 Windows 桌面 Beta](https://github.com/1581691211/agent-skillhub/releases/latest) · [架构说明](docs/architecture.md) · [开发路线](docs/roadmap.md) · [验证记录](docs/verification.md)
 
-## 快速开始
+## 下载桌面版（Windows x64，免终端）
 
-需要 Node.js 22.20 或更高版本、pnpm 11.25，以及获取 GitHub 来源时所需的 Git。
+无需安装 Node.js 或打开 PowerShell，三步即可使用图形工作台：
+
+1. 前往 [GitHub Releases](https://github.com/1581691211/agent-skillhub/releases/latest) 下载 **`SkillHub-*-win32-x64.zip`**（附 `SHA256SUMS.txt` 校验）。
+2. 解压到任意本地目录。
+3. 双击 **`SkillHub.exe`** 启动（原生中英双语、浅/深/跟随系统主题，自动发现本地项目与用户级 Skills）。
+
+## 真实界面截图
+
+| 技能库与安全 Markdown 详情检查器 | 更新审阅、审核令牌与有界 Diff |
+| :---: | :---: |
+| ![Agent SkillHub 桌面技能库](docs/assets/desktop-library.png) | ![Agent SkillHub 更新审阅与差异](docs/assets/desktop-review.png) |
+
+## 三大核心价值
+
+- **项目版本可复现**：通过 `skillhub.json` / `skillhub.lock.json` 固定 Git commit 与原始字节 SHA-256 树摘要，在 CI 中使用 `skillhub verify --frozen` 强校验环境一致性。
+- **安全更新与统一策略审查**：在任意写入前统一执行仓库级 Policy-as-Code（来源/仓库白名单、最高风险等级、完整扫描覆盖），同屏预览文件 Diff、风险热点与内置/Cisco 2.3.3 审计结果。
+- **跨 Agent 同步与 WAL 安全恢复**：原地纳管已有存量 Skills、单锁条目跨 Agent 事务分发、无损禁用/启用与可锁定预设、漂移冲突三路解决（保留/覆盖/备份恢复），全程预写日志保护。
+
+## 兼容性与平台状态
+
+| 形态 / 目标 | 当前状态 |
+| --- | --- |
+| **CLI (`skillhub`)** | Windows / macOS / Linux × Node.js 22 & 24 三平台 CI 全绿；Release 附独立 `.tgz` 安装包 |
+| **桌面 GUI（Windows x64）** | 已发布便携版 `SkillHub.exe` Beta，含真实 Electron 端到端冒烟验证 |
+| **桌面 GUI（macOS / Linux）** | CI 已覆盖构建与服务测试，原生桌面安装包后续推出 |
+| **托管 Agent** | Codex、Claude Code、Gemini CLI、Antigravity（基于 `skills@1.11.0` SDK） |
+
+## CLI 与源码快速开始
+
+直接安装 Release 中的独立 CLI 安装包：
+
+```sh
+npm install -g ./skillhub-cli-0.3.2.tgz
+skillhub --version
+```
+
+或从源码运行（需要 Node.js 22.20+、pnpm 11.25 及 Git）：
 
 ```sh
 pnpm install --frozen-lockfile

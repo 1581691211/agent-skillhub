@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.2 — Reliability, Policy Hardening & Automated Releases
+
+- Unified Policy-as-Code mutation gating (`evaluateMutationPolicy`) across all deploying/mutating Core entry points (`add`, `restore`, `update`, `rollback`, `adopt`, `sync`, `enable`, `preset apply`, `import-lock`, `resolve`), while keeping explicit `disable` and `remove` unblocked.
+- Fixed `rollback` (and verified `update`) to preserve the current `enabled: false` quarantine state instead of silently re-deploying disabled Skills.
+- Hardened `remove --untracked` with same-filesystem atomic staging, pre/post-move digest verification, recovery journal, and automatic rollback on failure.
+- Unified all workspace package versions, CLI `--version`, and SARIF driver version to `0.3.2` with a regression test preventing version drift.
+- Upgraded CI to Node-24 GitHub Actions, added tag-triggered `.github/workflows/release.yml` (Windows portable ZIP, standalone CLI `.tgz`, `SHA256SUMS.txt`, build provenance attestations), added real Electron screenshots, Issue templates, and first-screen user-focused READMEs.
+
 ## 0.3.1 — Desktop Beta Governance & Lifecycle
 
 - Added Antigravity (`antigravity`) as a managed Agent target (shared `.agents/skills` in project scope; dedicated `~/.gemini/config/skills` in user scope).

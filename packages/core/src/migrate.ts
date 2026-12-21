@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { z } from 'zod';
-import { exceedsThreshold } from '@skillhub/scanner';
 import { auditTree, type ScanOptions } from './audit.js';
 import { type Context } from './context.js';
 import { planDeployment } from './deployment.js';
@@ -11,6 +10,7 @@ import { recordVersion, sameVersion } from './history.js';
 import { readProject, serializeProject } from './metadata.js';
 import { repoSchema, type AgentId, type LockedSkill } from './model.js';
 import { execute, setLocked, uniqueAgents } from './operations.js';
+import { evaluateMutationPolicy } from './policy.js';
 import { acquireSkill, parseSourceInput } from './sources.js';
 import { cacheTree } from './store.js';
 import { applyTransaction } from './transaction.js';
@@ -70,18 +70,25 @@ export async function importVercelLock(context: Context, file = 'skills-lock.jso
       };
       if (prior && !sameVersion(prior, locked)) conflict(`Existing lock has a different version of ${name}`);
       const report = await auditTree(acquired.tree, name, options);
-      if (!options.dryRun) await cacheTree(context, acquired.tree);
       setLocked(project.manifest, project.lock, locked);
-      imported.push({ skill: locked, upstreamDigest: entry.computedHash, report });
+      imported.push({ skill: locked, upstreamDigest: entry.computedHash, report, tree: acquired.tree });
     }
     const plan = await planDeployment(context, project.lock.skills, project.state, new Set(imported.map((entry) => entry.skill.name)), options.adopt);
-    const coverageComplete = imported.every((entry) => entry.report.complete);
-    const policyFailed = imported.some((entry) => exceedsThreshold(entry.report.findings, options.failOn ?? 'none'));
-    const applied = !options.dryRun && coverageComplete && !policyFailed;
+    const gate = evaluateMutationPolicy(
+      project.manifest.policy,
+      imported.map((entry) => ({ name: entry.skill.name, source: entry.skill.source, findings: entry.report.findings, complete: entry.report.complete })),
+      options.failOn,
+    );
+    const applied = !options.dryRun && gate.allowed;
     if (applied) {
+      for (const entry of imported) await cacheTree(context, entry.tree);
       for (const entry of imported) recordVersion(plan.state, entry.skill, 'import');
       await applyTransaction(context, plan.steps, project.snapshot, serializeProject(project.manifest, project.lock, plan.state));
     }
-    return { source: path, dryRun: !!options.dryRun, applied, coverageComplete, policyFailed, imported, changes: plan.changes };
+    return {
+      source: path, dryRun: !!options.dryRun, applied,
+      coverageComplete: gate.coverageComplete, policyFailed: gate.policyFailed, policyViolations: gate.policyViolations,
+      imported: imported.map(({ tree: _tree, ...rest }) => rest), changes: plan.changes,
+    };
   });
 }
