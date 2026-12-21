@@ -104,6 +104,12 @@ export async function runDesktopSmoke(window: BrowserWindow, rendererFile: strin
       await writeFile(join(shotDir, 'desktop-library.png'), libraryShot.toPNG());
     }
 
+    await navigate('Discover');
+    await waitFor('Discover renders marketplace search and categories',
+      `document.querySelector('.discover-topbar h1')?.textContent === 'Discover' &&
+       document.querySelectorAll('.discover-categories .category-pill').length === 7 &&
+       Boolean(document.querySelector('.discover-hero-search input'))`);
+
     await navigate('Projects');
     await waitFor('Projects shows initialized workspace and locked skill',
       `document.querySelector('.project-overview .metadata-grid .chip')?.textContent === 'Initialized' &&

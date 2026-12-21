@@ -3,13 +3,14 @@ import type { Preferences } from '../backend/preferences.js';
 import type { Result } from '../backend/service.js';
 import { messages, sections, type Section, type Messages } from './i18n.js';
 import { LibraryView } from './views/LibraryView.js';
+import { DiscoverView } from './views/DiscoverView.js';
 import { ProjectsView } from './views/ProjectsView.js';
 import { ReviewView } from './views/ReviewView.js';
 import { AuditView } from './views/AuditView.js';
 import { SettingsView } from './views/SettingsView.js';
 import { initialInstallState, workspaceKey } from './views/projectsModel.js';
 
-const icons: Record<Section, string> = { library: '▤', projects: '▱', review: '⇄', audit: '◈', settings: '⚙' };
+const icons: Record<Section, string> = { library: '▤', discover: '✦', projects: '▱', review: '⇄', audit: '◈', settings: '⚙' };
 
 function WorkspaceControls({ preferences, t, busy, change, choose }: {
   preferences: Preferences | null; t: Messages; busy: boolean;
@@ -113,6 +114,9 @@ export function App() {
       {!preferences ? <div className="pane-message muted" role="status">{t.loading}</div> : section === 'library'
         ? <LibraryView key={preferences.scope + ':' + (preferences.scope === 'project' ? preferences.activeProjectPath : '')}
           available={preferences.scope === 'user' || Boolean(preferences.activeProjectPath)} t={t} />
+        : section === 'discover'
+          ? <DiscoverView key={contextKey} preferences={preferences} t={t} busy={busy} setBusy={setBusy}
+            onOpenLibrary={() => setSection('library')} />
         : section === 'projects'
           ? <ProjectsView key={contextKey} preferences={preferences} t={t} busy={busy} setBusy={setBusy}
             change={action => void change(action)} chooseProject={chooseProject} install={install} setInstall={setInstall} />

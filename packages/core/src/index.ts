@@ -31,6 +31,16 @@ export { update, rollback, checkUpdates, type UpdateOptions, type RollbackOption
 export { audit, auditSarif, writeAuditReport, summarizeRiskHighlights, type AuditReport, type ScanOptions, type RiskHighlight } from './audit.js';
 export { importVercelLock, type ImportOptions } from './migrate.js';
 export { getPolicy, updatePolicy, evaluateSourcePolicy, evaluateMutationPolicy, strictestThreshold, type PolicySubject, type PolicyGateResult } from './policy.js';
+export {
+  discoverSearch, discoverCatalog, discoverCategories, discoverDescriptions, extractMetaDescription,
+  inspectCandidateSource, applyCandidateInstall, readCandidateFile,
+  summarizeCandidateEvidence, computeCandidateApprovalToken,
+  type DiscoverCatalogStatus, type DiscoverCategory, type DiscoverCatalogResult, type DiscoverSearchItem, type DiscoverSearchResult,
+  type DiscoverSearchOptions, type DiscoverSearcher, type DiscoverDescriptionTarget, type DiscoverDescriptionsOptions, type DiscoverHtmlFetcher,
+  type CandidateFileEntry, type CandidateEvidence, type InspectCandidateOptions, type CandidateSelectSkillResult,
+  type CandidateReadyResult, type InspectCandidateResult, type ApplyCandidateOptions,
+} from './discovery.js';
+export { listSourceSkills, splitRepoSkillShorthand, type SourceSkillEntry, type ListedSourceSkills } from './sources.js';
 
 interface MutationOptions extends ScanOptions { dryRun?: boolean; adopt?: boolean }
 interface AddOptions extends MutationOptions { skill?: string; ref?: string; agents?: AgentId[]; offline?: boolean }

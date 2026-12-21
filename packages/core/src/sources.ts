@@ -11,7 +11,16 @@ import { refSchema, repoSchema, type Source } from './model.js';
 import { parseSkill, type SkillMetadata } from './skill.js';
 
 export interface AcquiredSkill { metadata: SkillMetadata; tree: SkillTree; path: string; commit?: string }
+export interface SourceSkillEntry { name: string; description: string; path: string; duplicateCount: number }
+export interface ListedSourceSkills { source: Source; commit?: string; skills: SourceSkillEntry[] }
 const run = promisify(execFile);
+
+export function splitRepoSkillShorthand(input: string): { sourceInput: string; skill?: string } {
+  const trimmed = input.trim();
+  const match = /^((?:github:|https:\/\/github\.com\/)?[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+?)@([a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)$/.exec(trimmed);
+  if (!match) return { sourceInput: trimmed };
+  return { sourceInput: match[1]!, skill: match[2]! };
+}
 
 export async function parseSourceInput(context: Context, input: string, ref?: string): Promise<Source> {
   const local = resolve(context.cwd, input);
@@ -83,6 +92,38 @@ export async function acquireSkill(context: Context, source: Source, selected?: 
       const tree = await readTree(join(stage, '.agents', 'skills', candidate.name));
       const metadata = parseSkill(tree, candidate.name);
       return { metadata, tree, path: candidate.path ?? '.', commit };
+    } finally { await handle.dispose(); }
+  } finally { await rm(stage, { recursive: true, force: true }); }
+}
+
+/** Enumerate all candidate Skills inside a source without writing to any project or Agent directory. */
+export async function listSourceSkills(context: Context, source: Source, pinnedCommit?: string): Promise<ListedSourceSkills> {
+  if (source.kind === 'local') {
+    const folder = resolve(context.configDir, source.path);
+    const tree = await readTree(folder);
+    const metadata = parseSkill(tree, basename(folder));
+    return {
+      source,
+      skills: [{ name: metadata.name, description: metadata.description, path: '.', duplicateCount: 0 }],
+    };
+  }
+
+  const stage = await mkdtemp(join(tmpdir(), 'skillhub-list-'));
+  try {
+    const ref = pinnedCommit ?? source.ref ?? await defaultCommit(source.repo);
+    const handle = await resolveSource(`https://github.com/${source.repo}.git`, {
+      cwd: stage, ref, config: { telemetry: false, git: { submodules: 'same-host' } },
+    });
+    try {
+      const commit = handle.source.commit;
+      if (!commit || (pinnedCommit && commit !== pinnedCommit)) throw new SkillHubError('SDK could not confirm the exact source commit');
+      const skills: SourceSkillEntry[] = handle.skills.map((skill) => ({
+        name: skill.name,
+        description: typeof skill.description === 'string' ? skill.description : '',
+        path: skill.path ?? '.',
+        duplicateCount: skill.duplicates?.length ?? 0,
+      }));
+      return { source, commit, skills };
     } finally { await handle.dispose(); }
   } finally { await rm(stage, { recursive: true, force: true }); }
 }

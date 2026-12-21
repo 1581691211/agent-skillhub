@@ -164,4 +164,49 @@ describe('Desktop service', () => {
     expect(delApplied.backupPath).toBeTruthy();
     expect(await readFile(join(delApplied.backupPath!, 'SKILL.md'), 'utf8')).toContain('Unused body');
   });
+
+  test('supports Discover search, staged candidate inspect, file preview, and TOCTOU-safe token-bound install', async () => {
+    const mockedService = new DesktopService(undefined, async (query) => {
+      if (query === 'offline') throw new Error('fetch failed ENOTFOUND');
+      return {
+        skills: [
+          { name: 'sample', source: 'acme/skills@sample', match: 'exact', installs: 42, url: 'https://skills.sh/acme/skills/sample' },
+        ],
+      };
+    });
+
+    const found = data(await mockedService.discoverSearch({ query: 'sample' }));
+    expect(found.status).toBe('ok');
+    expect(found.items[0]).toMatchObject({ repo: 'acme/skills', skill: 'sample', installs: 42 });
+
+    const offlineRes = data(await mockedService.discoverSearch({ query: 'offline' }));
+    expect(offlineRes.status).toBe('offline');
+
+    data(await mockedService.addProject({ path: project }));
+    data(await mockedService.initialize({ agents: ['codex'] }));
+
+    const inspected = data(await mockedService.discoverInspect({ source, agents: ['codex'], stage: true }));
+    expect(inspected.status).toBe('ready');
+    if (inspected.status !== 'ready') throw new Error('Expected ready');
+    expect(inspected.staged).toBe(true);
+    expect(inspected.skillMarkdown).toContain('First version');
+
+    const previewFile = data(await mockedService.readCandidateFile({ digest: inspected.skill.digest, filePath: 'SKILL.md' }));
+    expect(previewFile.content).toContain('First version');
+    expect(await mockedService.readCandidateFile({ digest: inspected.skill.digest, filePath: '../escape.txt' }))
+      .toMatchObject({ ok: false, error: { code: 'VALIDATION' } });
+
+    await writeFile(join(source, 'SKILL.md'), skill('Tampered after preview'));
+    const installed = data(await mockedService.discoverInstall({
+      source,
+      skill: inspected.skill.name,
+      path: inspected.skill.path,
+      digest: inspected.skill.digest,
+      agents: ['codex'],
+      approve: inspected.approvalToken,
+    }));
+    expect(installed.applied).toBe(true);
+    expect(data(await mockedService.readSkillFile({ name: 'sample', filePath: 'SKILL.md' })).content).toContain('First version');
+    expect(data(await mockedService.verify({ frozen: true })).ok).toBe(true);
+  });
 });

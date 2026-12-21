@@ -2,9 +2,9 @@
 import { resolve } from 'node:path';
 import { Command, CommanderError, Option } from 'commander';
 import {
-  addSkill, adoptSkill, agentIds, applyPreset, checkUpdates, deletePreset, detectedLocations, createContext, driftStrategies, errorMessage, getPolicy, initialize, inspect, inspectDrift, listPresets, recover, removeSkill, removeUntrackedSkill, resolveDrift, restore, savePreset,
+  addSkill, adoptSkill, agentIds, applyCandidateInstall, applyPreset, checkUpdates, deletePreset, detectedLocations, createContext, discoverCatalog, discoverCategories, discoverSearch, driftStrategies, errorMessage, getPolicy, initialize, inspect, inspectCandidateSource, inspectDrift, listPresets, recover, removeSkill, removeUntrackedSkill, resolveDrift, restore, savePreset,
   scanScope, setSkillAgents, setSkillEnabled, markNameConflicts, SkillHubError, updatePolicy, verify, versions, update, rollback, audit, auditSarif, writeAuditReport, importVercelLock,
-  type AgentId, type Change, type CheckUpdatesOptions, type DriftStrategy, type LifecycleOptions, type Policy, type Scope, type UpdateOptions, type RollbackOptions, type ScanOptions, type ImportOptions, type AdoptOptions, type SyncAgentsOptions, type RemoveUntrackedOptions, type ResolveDriftOptions, type VerifyOptions,
+  type AgentId, type Change, type CheckUpdatesOptions, type DiscoverCategory, type DriftStrategy, type LifecycleOptions, type Policy, type Scope, type UpdateOptions, type RollbackOptions, type ScanOptions, type ImportOptions, type AdoptOptions, type SyncAgentsOptions, type RemoveUntrackedOptions, type ResolveDriftOptions, type VerifyOptions,
 } from '@skillhub/core';
 
 type GlobalOptions = { cwd: string; scope?: Scope | 'all'; json?: boolean };
@@ -473,6 +473,198 @@ scanOptions(program.command('check-updates').description('Check locked Skills fo
         console.log(`  ${entry.name}: ${entry.status}${extra}`);
       }
     });
+  });
+
+const discoverCmd = program.command('discover').description('Browse and search the skills.sh marketplace and inspect/install verified Skill candidates');
+
+discoverCmd.command('browse [category]').description(`Browse curated marketplace categories (${discoverCategories.join(', ')})`)
+  .option('--limit <n>', 'Maximum results to return (1-50)', (value) => Number.parseInt(value, 10))
+  .option('--timeout <ms>', 'Request timeout in milliseconds', (value) => Number.parseInt(value, 10))
+  .action(async (category: string | undefined, options: { limit?: number; timeout?: number }) => {
+    const chosen = (category ?? 'featured') as DiscoverCategory;
+    if (!(discoverCategories as readonly string[]).includes(chosen)) {
+      throw new SkillHubError(`Supported discover categories: ${discoverCategories.join(', ')}`);
+    }
+    const result = await discoverCatalog(chosen, {
+      ...(Number.isFinite(options.limit) && { limit: options.limit }),
+      ...(Number.isFinite(options.timeout) && { timeoutMs: options.timeout }),
+    });
+    output(result, (data) => {
+      console.log(`Marketplace [${data.category}] (${data.catalog}, ${data.fetchedAt}) — status: ${data.status}`);
+      if (data.status !== 'ok') {
+        if (data.error) console.log(`  ${data.error}`);
+        return;
+      }
+      for (const item of data.items) {
+        const installs = item.installs !== undefined ? ` (${item.installs.toLocaleString()} installs)` : '';
+        console.log(`  ${item.source}${installs}${item.url ? `  ${item.url}` : ''}`);
+      }
+    });
+    if (result.status === 'offline' || result.status === 'timeout' || result.status === 'error') process.exitCode = 1;
+  });
+
+discoverCmd.command('search <query>').description('Search the public skills.sh catalog')
+  .option('--limit <n>', 'Maximum results to return (1-50)', (value) => Number.parseInt(value, 10))
+  .option('--owner <owner>', 'Filter results by GitHub owner')
+  .option('--timeout <ms>', 'Request timeout in milliseconds', (value) => Number.parseInt(value, 10))
+  .action(async (query: string, options: { limit?: number; owner?: string; timeout?: number }) => {
+    const result = await discoverSearch(query, {
+      ...(Number.isFinite(options.limit) && { limit: options.limit }),
+      ...(options.owner && { owner: options.owner }),
+      ...(Number.isFinite(options.timeout) && { timeoutMs: options.timeout }),
+    });
+    output(result, (data) => {
+      console.log(`Catalog: ${data.catalog} (${data.fetchedAt}) — status: ${data.status}`);
+      if (data.status !== 'ok') {
+        if (data.error) console.log(`  ${data.error}`);
+        if (data.status === 'offline' || data.status === 'timeout' || data.status === 'error') {
+          console.log('  Tip: inspect a GitHub repository directly via `skillhub discover inspect github:owner/repo` or a local folder.');
+        } else {
+          console.log('  No matching Skills found.');
+        }
+        return;
+      }
+      for (const item of data.items) {
+        const installs = item.installs !== undefined ? ` (${item.installs} installs)` : '';
+        console.log(`  ${item.source} [${item.match}]${installs}${item.url ? `  ${item.url}` : ''}`);
+      }
+    });
+    if (result.status === 'offline' || result.status === 'timeout' || result.status === 'error') process.exitCode = 1;
+  });
+
+scanOptions(discoverCmd.command('inspect <source>').description('Inspect a GitHub repo, owner/repo@skill, or local folder candidate before installing'))
+  .option('--skill <name>', 'Select a Skill when a repository contains multiple Skills')
+  .option('--ref <ref>', 'GitHub branch, tag or commit')
+  .option('--commit <sha>', 'Exact GitHub commit SHA to pin')
+  .option('--agent <agents>', 'Comma-separated target Agents')
+  .option('--adopt', 'Adopt matching existing directories')
+  .option('--offline', 'Do not access remote GitHub repositories')
+  .option('--stage', 'Cache the verified immutable snapshot in content-addressed storage for token-bound installation')
+  .action(async (source: string, options: ScanOptions & { skill?: string; ref?: string; commit?: string; agent?: string; adopt?: boolean; offline?: boolean; stage?: boolean }) => {
+    const context = await createContext(globalOptions().cwd, scope());
+    const result = await inspectCandidateSource(context, source, {
+      ...options,
+      agents: agents(options.agent),
+      stage: Boolean(options.stage),
+    });
+    output(result, (data) => {
+      if (data.status === 'select-skill') {
+        console.log(`Multiple Skills found in ${data.source.kind === 'github' ? data.source.repo : data.source.path}${data.commit ? ` (${data.commit.slice(0, 12)})` : ''}:`);
+        for (const item of data.availableSkills) {
+          console.log(`  ${item.name} (${item.path})${item.description ? ` — ${item.description}` : ''}`);
+        }
+        if (data.policyViolations.length) {
+          for (const violation of data.policyViolations) console.log(`  Policy violation: ${violation}`);
+        }
+        console.log('  Re-run with --skill <name> to inspect a specific candidate.');
+        return;
+      }
+      console.log(`Candidate: ${data.skill.name} (${data.skill.digest.slice(0, 19)}...${data.skill.commit ? ` @ ${data.skill.commit.slice(0, 12)}` : ''})`);
+      console.log(`  Files: ${data.evidence.staticSignals.fileCount} (${data.evidence.staticSignals.totalBytes} bytes), scripts: ${data.evidence.staticSignals.scriptFiles.length}, hooks: ${data.evidence.staticSignals.hookFiles.length}`);
+      console.log(`  Coverage: ${data.coverageComplete ? 'complete' : 'incomplete'}, policy: ${data.policyFailed ? 'blocked' : 'allowed'}${data.staged ? ' [staged]' : ' [read-only]'}`);
+      if (data.conflictReason) console.log(`  Conflict: ${data.conflictReason}`);
+      for (const violation of data.policyViolations) console.log(`  Policy violation: ${violation}`);
+      for (const highlight of data.evidence.highlights) console.log(`  Highlight [${highlight.kind}]: ${highlight.label} — ${highlight.detail}`);
+      renderFindings(data.findings);
+      renderChanges(data.changes);
+      console.log(`  Approval token: ${data.approvalToken}`);
+    });
+    if (result.status === 'ready') {
+      if (!result.coverageComplete) process.exitCode = 1;
+      else if (result.policyFailed || result.conflictReason) process.exitCode = 2;
+    } else if (result.policyViolations.length) {
+      process.exitCode = 2;
+    }
+  });
+
+scanOptions(discoverCmd.command('install <source>').description('Install a reviewed Skill candidate snapshot with token-bound verification'))
+  .option('--skill <name>', 'Skill name to install')
+  .option('--ref <ref>', 'GitHub branch, tag or commit')
+  .option('--commit <sha>', 'Exact GitHub commit SHA from preview')
+  .option('--digest <digest>', 'Exact SHA-256 content digest from preview')
+  .option('--path <subpath>', 'Skill path inside source from preview')
+  .option('--approve <token>', 'Approval token returned by `discover inspect --stage`')
+  .option('--agent <agents>', 'Comma-separated target Agents')
+  .option('--adopt', 'Adopt matching existing directories')
+  .option('--dry-run', 'Preview candidate without writing files or lock metadata')
+  .option('--yes', 'Inspect, stage, and immediately apply the verified candidate snapshot')
+  .action(async (source: string, options: ScanOptions & { skill?: string; ref?: string; commit?: string; digest?: string; path?: string; approve?: string; agent?: string; adopt?: boolean; dryRun?: boolean; yes?: boolean }) => {
+    const context = await createContext(globalOptions().cwd, scope());
+    const targetAgents = agents(options.agent);
+    if (options.approve) {
+      if (!options.skill || !options.digest || !options.path) {
+        throw new SkillHubError('--approve requires --skill, --digest, and --path from `discover inspect --stage`');
+      }
+      const result = await applyCandidateInstall(context, {
+        ...options,
+        source,
+        skill: options.skill,
+        commit: options.commit,
+        digest: options.digest,
+        path: options.path,
+        approve: options.approve,
+        agents: targetAgents,
+        allowPinnedRefetch: true,
+      });
+      output(result, (data) => {
+        console.log(`${data.applied ? 'Installed candidate' : 'Candidate install preview'} ${data.skill.name} (${data.skill.digest.slice(0, 19)}...)`);
+        renderFindings(data.findings);
+        renderChanges(data.changes);
+      });
+      if (!result.coverageComplete) process.exitCode = 1;
+      else if (result.policyFailed) process.exitCode = 2;
+      return;
+    }
+
+    const preview = await inspectCandidateSource(context, source, {
+      ...options,
+      agents: targetAgents,
+      stage: Boolean(options.yes && !options.dryRun),
+    });
+    if (preview.status === 'select-skill') {
+      output(preview, (data) => {
+        console.log(`Choose one Skill with --skill: ${data.availableSkills.map((item) => item.name).join(', ')}`);
+      });
+      process.exitCode = 1;
+      return;
+    }
+    if (options.dryRun || !options.yes) {
+      output(preview, (data) => {
+        console.log(`Candidate preview: ${data.skill.name} (${data.skill.digest.slice(0, 19)}...) — pass --yes to install or re-run inspect with --stage`);
+        if (data.conflictReason) console.log(`  Conflict: ${data.conflictReason}`);
+        renderFindings(data.findings);
+        renderChanges(data.changes);
+        console.log(`  Approval token: ${data.approvalToken}`);
+      });
+      if (!preview.coverageComplete) process.exitCode = 1;
+      else if (preview.policyFailed || preview.conflictReason) process.exitCode = 2;
+      return;
+    }
+    if (!preview.allowed) {
+      output(preview, (data) => {
+        console.log(`Blocked installing ${data.skill.name}: ${data.conflictReason ?? data.policyViolations.join('; ') ?? 'policy check failed'}`);
+        renderFindings(data.findings);
+      });
+      process.exitCode = !preview.coverageComplete ? 1 : 2;
+      return;
+    }
+    const installed = await applyCandidateInstall(context, {
+      ...options,
+      source,
+      skill: preview.skill.name,
+      commit: preview.skill.commit,
+      digest: preview.skill.digest,
+      path: preview.skill.path,
+      approve: preview.approvalToken,
+      agents: targetAgents,
+    });
+    output(installed, (data) => {
+      console.log(`${data.applied ? 'Installed candidate' : 'Blocked candidate'} ${data.skill.name} (${data.skill.digest.slice(0, 19)}...)`);
+      renderFindings(data.findings);
+      renderChanges(data.changes);
+    });
+    if (!installed.coverageComplete) process.exitCode = 1;
+    else if (installed.policyFailed) process.exitCode = 2;
   });
 
 try { await program.parseAsync(process.argv); }

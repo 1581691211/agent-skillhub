@@ -1,5 +1,5 @@
 const en = {
-  library: 'Library', projects: 'Projects', review: 'Review', audit: 'Audit', settings: 'Settings',
+  library: 'Library', discover: 'Discover', projects: 'Projects', review: 'Review', audit: 'Audit', settings: 'Settings',
   workspace: 'Workspace', projectScope: 'Project', userScope: 'User', scope: 'Scope',
   noProject: 'No project selected', loading: 'Loading workspace…', unavailable: 'Unable to load workspace',
   details: 'Inspector', noSelection: 'Select a skill to inspect its contents.', retry: 'Retry', selectProject: 'Choose project…',
@@ -126,12 +126,37 @@ const en = {
   riskHighlights: 'Risk highlights',
   deleteUntracked: 'Delete Untracked Directory', deleteUntrackedConfirm: 'Permanently delete this untracked Skill directory?',
   backupBeforeDelete: 'Back up to <SKILLHUB_HOME>/backups/ before deleting', confirmDelete: 'Confirm Delete',
+  discoverDescription: 'Search skills.sh, inspect exact commits and risks, and install verified snapshots.',
+  discoverSourceMode: 'Discovery source', discoverCatalogTab: 'skills.sh', discoverSearchPlaceholder: 'Search skills.sh catalog…',
+  discoverSearchBtn: 'Search', discoverInspectBtn: 'Inspect Candidate', discoverInspectCandidate: 'Inspect',
+  discoverInstallOptions: 'Target Agents & scan options', discoverEmptyResults: 'No catalog matches found',
+  discoverCatalogUnavailable: 'Catalog search unavailable', discoverFallbackHint: 'You can still inspect a GitHub repository or local folder directly.',
+  discoverSearchPrompt: 'Enter a keyword to search skills.sh, or switch to GitHub / Local folder.',
+  discoverDirectHint: 'Enter a repository or choose a local folder to preview files, digest, and risk evidence before installing.',
+  discoverNoSelection: 'Select a search result or inspect a repository to review its snapshot.',
+  discoverInspecting: 'Fetching isolated candidate snapshot and running security scan…',
+  discoverChooseSkill: 'Select a Skill from this repository', discoverAvailableSkills: 'Available Skills',
+  discoverTokenStale: 'Options changed — re-inspect required', discoverReinspect: 'Re-inspect',
+  discoverInstallReviewed: 'Install Reviewed Snapshot', discoverRiskEvidence: 'Risk evidence & coverage',
+  discoverScriptFiles: 'Script files', discoverHookFiles: 'Hook/config files',
+  discoverStaticNotice: 'Static analysis covers inspected files only; runtime execution permissions are enforced by the host Agent.',
+  discoverConfirmTitle: 'Install reviewed Skill snapshot?',
+  discoverConfirmBody: 'SkillHub will deploy the exact verified snapshot shown in your preview using an atomic WAL transaction.',
+  discoverInstalled: 'Installed verified snapshot:', openInLibrary: 'Open in Library',
+  discoverSelectProjectHint: 'Select a project or switch to User scope to inspect and install candidates.',
+  discoverInstalls: 'Installs', discoverCatalogBadge: 'Catalog metadata',
+  discoverCategoriesLabel: 'Marketplace categories', discoverLoadingCatalog: 'Loading skills.sh marketplace…',
+  discoverSearchResultsFor: 'Search results for', discoverInstalledBadge: 'Installed',
+  discoverReviewInstallBtn: 'Review & Install',
+  catFeatured: 'Featured', catFrontend: 'Frontend & Design', catReview: 'Code Review',
+  catTesting: 'Testing & QA', catSecurity: 'Security', catBrowser: 'Browser & Auto', catCloud: 'Backend & Cloud',
+  discoverLoadingDesc: 'Loading description…', discoverNoDescFallback: 'Open review to inspect full SKILL.md documentation.',
 } as const;
 
 export type Messages = Record<keyof typeof en, string>;
 
 const zh: Messages = {
-  library: '技能库', projects: '项目', review: '审查', audit: '审计', settings: '设置',
+  library: '技能库', discover: '发现', projects: '项目', review: '审查', audit: '审计', settings: '设置',
   workspace: '工作区', projectScope: '项目', userScope: '用户', scope: '范围',
   noProject: '尚未选择项目', loading: '正在加载工作区…', unavailable: '无法加载工作区',
   details: '详情', noSelection: '选择技能以查看其内容。', retry: '重试', selectProject: '选择项目…',
@@ -258,9 +283,34 @@ const zh: Messages = {
   riskHighlights: '风险热点提示',
   deleteUntracked: '删除未跟踪目录', deleteUntrackedConfirm: '确定要删除以下未跟踪的本地技能目录吗？',
   backupBeforeDelete: '删除前自动备份至 <SKILLHUB_HOME>/backups/', confirmDelete: '确认删除',
+  discoverDescription: '搜索 skills.sh 目录、审阅精确提交与风险证据，并安装经核验的快照。',
+  discoverSourceMode: '发现来源', discoverCatalogTab: 'skills.sh', discoverSearchPlaceholder: '搜索 skills.sh 目录…',
+  discoverSearchBtn: '搜索', discoverInspectBtn: '检视候选', discoverInspectCandidate: '检视此技能',
+  discoverInstallOptions: '目标代理与扫描设置', discoverEmptyResults: '未找到匹配的目录条目',
+  discoverCatalogUnavailable: '在线目录搜索暂时不可用', discoverFallbackHint: '你仍可直接输入 GitHub 仓库地址或选择本地目录进行审阅安装。',
+  discoverSearchPrompt: '输入关键词搜索 skills.sh，或切换到 GitHub 仓库 / 本地目录直达。',
+  discoverDirectHint: '输入仓库地址或选择本地目录，安装前可完整查看文件、摘要与静态风险证据。',
+  discoverNoSelection: '选择搜索结果或检视来源，以预览精确版本和风险证据。',
+  discoverInspecting: '正在隔离拉取候选快照并执行安全扫描…',
+  discoverChooseSkill: '从此仓库选择一个技能', discoverAvailableSkills: '仓库内可用技能',
+  discoverTokenStale: '参数已变更，请重新检视', discoverReinspect: '重新检视',
+  discoverInstallReviewed: '安装已审阅快照', discoverRiskEvidence: '风险证据与扫描覆盖',
+  discoverScriptFiles: '脚本文件', discoverHookFiles: 'Hook/配置文件',
+  discoverStaticNotice: '静态分析仅覆盖已检查文件；技能在运行时的实际执行权限由对应 Agent 决定。',
+  discoverConfirmTitle: '确认安装已审阅的技能快照？',
+  discoverConfirmBody: 'SkillHub 将通过原子 WAL 事务精确部署你刚审阅的不可变快照（不会重新拉取上游分支）。',
+  discoverInstalled: '已安装经核验快照：', openInLibrary: '前往技能库查看',
+  discoverSelectProjectHint: '请先选择项目或切换到用户作用域，再检视并安装候选技能。',
+  discoverInstalls: '安装', discoverCatalogBadge: 'skills.sh',
+  discoverCategoriesLabel: '市场分类', discoverLoadingCatalog: '正在加载 skills.sh 热门技能市场…',
+  discoverSearchResultsFor: '搜索结果', discoverInstalledBadge: '已安装',
+  discoverReviewInstallBtn: '审阅并安装',
+  catFeatured: '精选热门', catFrontend: '前端与设计', catReview: '代码审查',
+  catTesting: '测试与 QA', catSecurity: '安全审计', catBrowser: '浏览器自动化', catCloud: '后端与云',
+  discoverLoadingDesc: '正在获取官方简介…', discoverNoDescFallback: '点击“审阅并安装”查看完整 SKILL.md 说明。',
 };
 
 export const messages: Record<'zh-CN' | 'en', Messages> = { 'zh-CN': zh, en };
 export type Language = keyof typeof messages;
-export const sections = ['library', 'projects', 'review', 'audit', 'settings'] as const;
+export const sections = ['library', 'discover', 'projects', 'review', 'audit', 'settings'] as const;
 export type Section = typeof sections[number];

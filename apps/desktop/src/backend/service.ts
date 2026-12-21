@@ -34,7 +34,10 @@ function scanOptions(prefs: Preferences, input: ScanInput): core.ScanOptions {
 export class DesktopService {
   private pending: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly store = new PreferencesStore()) {}
+  constructor(
+    private readonly store = new PreferencesStore(),
+    private readonly discoverSearcher?: core.DiscoverSearcher,
+  ) {}
 
   // Serialize operations so a project switch cannot change the context of an in-flight command.
   private run<S extends z.ZodType, T>(
@@ -247,5 +250,51 @@ export class DesktopService {
         await rm(stage, { recursive: true, force: true });
       }
     });
+  }
+
+  discoverSearch(input: unknown): Promise<Result<core.DiscoverSearchResult>> {
+    return this.run(inputs.discoverSearch, input, (options) =>
+      core.discoverSearch(options.query, {
+        limit: options.limit,
+        owner: options.owner,
+        timeoutMs: options.timeoutMs,
+        ...(this.discoverSearcher && { searcher: this.discoverSearcher }),
+      }));
+  }
+
+  discoverCatalog(input: unknown = {}): Promise<Result<core.DiscoverCatalogResult>> {
+    return this.run(inputs.discoverCatalog, input, (options) =>
+      core.discoverCatalog(options.category ?? 'featured', {
+        limit: options.limit,
+        timeoutMs: options.timeoutMs,
+        ...(this.discoverSearcher && { searcher: this.discoverSearcher }),
+      }));
+  }
+
+  discoverDescriptions(input: unknown): Promise<Result<Record<string, string>>> {
+    return this.run(inputs.discoverDescriptions, input, (options) =>
+      core.discoverDescriptions(options.items, { timeoutMs: options.timeoutMs }));
+  }
+
+  discoverInspect(input: unknown): Promise<Result<core.InspectCandidateResult>> {
+    return this.operation(inputs.discoverInspect, input, (context, { source, ...options }, prefs) =>
+      core.inspectCandidateSource(context, source, {
+        ...options,
+        stage: options.stage ?? true,
+        ...scanOptions(prefs, options),
+      }));
+  }
+
+  discoverInstall(input: unknown): Promise<Result<Awaited<ReturnType<typeof core.applyCandidateInstall>>>> {
+    return this.operation(inputs.discoverInstall, input, (context, options, prefs) =>
+      core.applyCandidateInstall(context, {
+        ...options,
+        ...scanOptions(prefs, options),
+      }));
+  }
+
+  readCandidateFile(input: unknown): Promise<Result<Awaited<ReturnType<typeof core.readCandidateFile>>>> {
+    return this.operation(inputs.readCandidateFile, input, (context, { digest, filePath, maxBytes }) =>
+      core.readCandidateFile(context, digest, filePath, maxBytes));
   }
 }

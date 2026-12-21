@@ -17,6 +17,17 @@ export function registerIpc(window: BrowserWindow, rendererUrl: string, service:
     if (!selections[purpose].has(path)) throw new Error('Select this path using the native dialog first');
   }
 
+  function validateSourceOrSelection(rawSource: string): string {
+    const trimmed = rawSource.trim();
+    const shorthand = /^([a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+(?:@[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)?)$/.exec(trimmed);
+    if (shorthand) return 'github:' + shorthand[1]!;
+    if (/^(?:github:|https:\/\/github\.com\/)[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+(?:\.git)?(?:@[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)?$/.test(trimmed)) {
+      return trimmed;
+    }
+    requireSelection('source', rawSource);
+    return rawSource;
+  }
+
   const handlers = {
     getDataHome: async (input) => {
       inputs.getState.parse(input ?? {});
@@ -46,11 +57,7 @@ export function registerIpc(window: BrowserWindow, rendererUrl: string, service:
     initialize: (input) => service.initialize(input),
     addSkill: async (input) => {
       const value = inputs.addSkill.parse(input);
-      if (/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(value.source)) {
-        value.source = 'github:' + value.source;
-      } else if (!/^(?:github:|https:\/\/github\.com\/)[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(value.source)) {
-        requireSelection('source', value.source);
-      }
+      value.source = validateSourceOrSelection(value.source);
       return service.addSkill(value);
     },
     restore: (input) => service.restore(input),
@@ -91,6 +98,20 @@ export function registerIpc(window: BrowserWindow, rendererUrl: string, service:
       return service.exportAuditReport({ ...value, path: result.filePath });
     },
     checkCiscoScanner: (input) => service.checkCiscoScanner(input),
+    discoverSearch: (input) => service.discoverSearch(input),
+    discoverCatalog: (input) => service.discoverCatalog(input),
+    discoverDescriptions: (input) => service.discoverDescriptions(input),
+    discoverInspect: async (input) => {
+      const value = inputs.discoverInspect.parse(input);
+      value.source = validateSourceOrSelection(value.source);
+      return service.discoverInspect(value);
+    },
+    discoverInstall: async (input) => {
+      const value = inputs.discoverInstall.parse(input);
+      value.source = validateSourceOrSelection(value.source);
+      return service.discoverInstall(value);
+    },
+    readCandidateFile: (input) => service.readCandidateFile(input),
     chooseDirectory: async (input) => {
       const { purpose } = z.strictObject({ purpose: z.enum(['project', 'source']) }).parse(input);
       const result = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });

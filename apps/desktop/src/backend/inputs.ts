@@ -1,8 +1,12 @@
-import { agentIds, driftStrategies, policySchema } from '@skillhub/core';
+import { agentIds, discoverCategories, driftStrategies, policySchema } from '@skillhub/core';
 import { z } from 'zod';
 import { absolutePath, engineSchema, failOnSchema, settingsSchema } from './preferences.js';
 
 const text = z.string().min(1).max(32768).refine((value) => !value.includes('\0'));
+const relativeFilePath = text.refine((value) => !value.startsWith('/') && !value.includes('\\') &&
+  !/(?:^|\/)[a-z]:/i.test(value) && !value.split('/').includes('..'), 'Expected a relative Skill file path');
+const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/);
+const commit = z.string().regex(/^[a-f0-9]{40}$/);
 const name = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/).refine((value) => !value.includes('--'));
 const agent = z.enum(agentIds);
 const agents = z.array(agent).min(1).max(agentIds.length);
@@ -23,8 +27,7 @@ export const inputs = {
   listSkills: z.strictObject({ details: z.boolean().optional() }),
   inspectSkill: z.strictObject({ name }),
   readSkillFile: z.strictObject({
-    name, filePath: text.refine((value) => !value.startsWith('/') && !value.includes('\\') &&
-      !/(?:^|\/)[a-z]:/i.test(value) && !value.split('/').includes('..'), 'Expected a relative Skill file path'),
+    name, filePath: relativeFilePath,
     agent: agent.optional(), legacy: z.boolean().optional(),
     maxBytes: z.number().int().min(1024).max(1024 * 1024).optional(),
   }),
@@ -56,4 +59,51 @@ export const inputs = {
   audit: z.strictObject({ ...scan, name: name.optional() }),
   exportAuditReport: z.strictObject({ ...scan, name: name.optional(), path: absolutePath, format: z.enum(['json', 'sarif']) }),
   checkCiscoScanner: noInput,
+  discoverSearch: z.strictObject({
+    query: text.max(200),
+    limit: z.number().int().min(1).max(50).optional(),
+    owner: text.max(100).optional(),
+    timeoutMs: z.number().int().min(500).max(60000).optional(),
+  }),
+  discoverCatalog: z.strictObject({
+    category: z.enum(discoverCategories).optional(),
+    limit: z.number().int().min(1).max(50).optional(),
+    timeoutMs: z.number().int().min(500).max(60000).optional(),
+  }),
+  discoverDescriptions: z.strictObject({
+    items: z.array(z.strictObject({
+      source: text.max(250),
+      url: z.string().regex(/^https:\/\/skills\.sh\/[a-zA-Z0-9_.\-/]{3,220}$/),
+    })).max(25),
+    timeoutMs: z.number().int().min(500).max(20000).optional(),
+  }),
+  discoverInspect: z.strictObject({
+    ...scan,
+    source: text,
+    skill: name.optional(),
+    ref: text.max(250).optional(),
+    commit: commit.optional(),
+    agents: agents.optional(),
+    adopt: z.boolean().optional(),
+    offline: z.boolean().optional(),
+    stage: z.boolean().optional(),
+  }),
+  discoverInstall: z.strictObject({
+    ...scan,
+    source: text,
+    skill: name,
+    ref: text.max(250).optional(),
+    commit: commit.optional(),
+    path: text.max(1024),
+    digest,
+    agents: agents.optional(),
+    adopt: z.boolean().optional(),
+    approve: digest,
+    dryRun: z.boolean().optional(),
+  }),
+  readCandidateFile: z.strictObject({
+    digest,
+    filePath: relativeFilePath,
+    maxBytes: z.number().int().min(1024).max(1024 * 1024).optional(),
+  }),
 } as const;
